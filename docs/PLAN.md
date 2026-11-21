@@ -2,7 +2,7 @@
 
 An internal Android app for tracking rent payments from the company's motorbikes. It reads M-Money SMS to mark payments, alerts the team when a driver is late or short, and reports on collections and bank deposits.
 
-Status (4 Nov 2026): milestones 1 to 3 work on the real project. The app has an intro with permission pages, cash payments, vehicle detail and the M-Money Reader. The Reader is tested on the MoMo phone with real M-Money SMS: it imported a driver's 4 payments from 31 Oct to 3 Nov. Version 0.4.1 adds push alerts on every phone (including "Payment received"), the Message driver sheet and editable alert settings and messages (tested end to end on an emulator through the live push function). Version 0.5.0 adds the Deposits tab (what each member holds, record and remove deposits, history), MoMo numbers in Settings and the Motor Track app icon. Version 0.5.1 fixes cards turning red 2 hours before the deadline on phones set to Rwanda time. Version 0.6.0 adds Reports: Collections (collected vs expected, rate, missed and late days, owed now, per-day chart, calendar, per-vehicle table) and Deposits (deposited, fees, not deposited, held per member, running chart, history), for today, this week, this month, any month or a custom range, with a vehicle filter (deleted vehicles left out, switched-off ones kept). Version 0.6.1: deleted vehicles leave reports and held money, switched-off ones stay in reports, and changing the deadline re-judges today's late alert. Next: release on all 3 phones.
+Status (4 Nov 2026): milestones 1 to 3 work on the real project. The app has an intro with permission pages, cash payments, vehicle detail and the M-Money Reader. The Reader is tested on the MoMo phone with real M-Money SMS: it imported a driver's 4 payments from 31 Oct to 3 Nov. Version 0.4.1 adds push alerts on every phone (including "Payment received"), the Message driver sheet and editable alert settings and messages (tested end to end on an emulator through the live push function). Version 0.5.0 adds the Deposits tab (what each member holds, record and remove deposits, history), MoMo numbers in Settings and the Motor Track app icon. Version 0.5.1 fixes cards turning red 2 hours before the deadline on phones set to Rwanda time. Version 0.6.0 adds Reports: Collections (collected vs expected, rate, missed and late days, owed now, per-day chart, calendar, per-vehicle table) and Deposits (deposited, fees, not deposited, held per member, running chart, history), for today, this week, this month, any month or a custom range, with a vehicle filter (deleted vehicles left out, switched-off ones kept). Version 0.6.1: deleted vehicles leave reports and held money, switched-off ones stay in reports, and changing the deadline re-judges today's late alert. 22 Nov (database only, no new app): importing SMS in Reader setup brings back the MoMo payments of a vehicle that was deleted by mistake and added again. Next: release on all 3 phones.
 
 ---
 
@@ -21,7 +21,7 @@ Status (4 Nov 2026): milestones 1 to 3 work on the real project. The app has an 
 | Contract type | Ongoing rental with no target or end date. |
 | Joining | **Name + shared team code.** No password, no account. |
 | Language | English screens. Messages to drivers are in **English and Kinyarwanda**. Built so Kinyarwanda screens can be added later. |
-| Delete vehicle | Deleting is for a vehicle added by mistake: it **leaves the list, the reports and members' held money, with its payments**. To stop a vehicle but keep its history, use the Active switch (switched-off vehicles stay in reports). |
+| Delete vehicle | Deleting is for a vehicle added by mistake: it **leaves the list, the reports and members' held money, with its payments**. To stop a vehicle but keep its history, use the Active switch (switched-off vehicles stay in reports). A vehicle deleted by mistake can be added again: importing its SMS in Reader setup moves its MoMo payments from the deleted vehicle to the new one (not payments removed by hand). |
 
 ---
 
@@ -177,7 +177,7 @@ The templates can be edited in Settings.
 4. **Confirm the fields.** The app highlights what it found, and you confirm each or tap *Fix* to select the right words:
    - Amount `6000` · Name `Xxx MUGABO` · Phone `*********123` · Date `2026-11-02 19:57:24` · Transaction `30012345678`
 5. **Confirm the wallet.** "Money that arrives on this phone is held by: **{your name}** (MoMo 078…)". This links payments to the right person for deposits.
-6. **Catch up.** "Found 14 payments from registered drivers in the last 30 days. Import them?" Repeats are skipped thanks to the FT Id.
+6. **Catch up.** "Found 14 payments from registered drivers in the last 30 days. Import them?" Repeats are skipped thanks to the FT Id, unless the stored copy belongs to a deleted vehicle: then it moves to the live vehicle the SMS matches.
 7. **Done.** The Reader card in Settings shows "On · last checked 2 min ago".
 
 ### 5.2 Template

@@ -150,6 +150,8 @@ To change a vehicle later, use **Edit** (in the **⋮** menu or the pencil on it
 
 **Stopping a vehicle:** turn its **switch off**. No new days are expected, and its history stays in reports. Use **Delete** only for a vehicle added by mistake: it disappears from the list, the reports and the deposits, together with its payments.
 
+**Deleted one by mistake?** Add it again with the same MoMo username and a start date on or before its first payment. Then, on the MoMo phone, run **Settings → Set up Reader** again and leave **Import these payments** on. Its MoMo payments from the last 30 days move to the new vehicle. Cash payments have no SMS, so record those again by hand. Payments you had removed by hand stay removed.
+
 <br clear="right">
 
 ### 7. Alerts and messaging a driver
