@@ -7,6 +7,7 @@ import '../format.dart';
 import '../prefs.dart';
 import '../push/push_service.dart';
 import '../reader/reader_service.dart';
+import '../reader/sms_template.dart';
 import 'history.dart';
 import 'messages.dart';
 import 'models.dart';
@@ -123,6 +124,13 @@ class Repo extends ChangeNotifier {
       // Keep this phone's Reader looking for the current usernames.
       if (ReaderService.supported && myDevice?.isReader == true) {
         unawaited(ReaderService.updateUsernames(allUsernames).catchError((Object _) {}));
+        // Readers set up before 0.6.2 also read money sent from other networks (e.g. Airtel).
+        unawaited(
+          ReaderService.upgradeTemplate(
+            fromRegex: SmsTemplate.mtnBeforeRegex,
+            to: SmsTemplate.mtnDefault,
+          ).then<void>((_) {}).catchError((Object _) {}),
+        );
       }
     } catch (e) {
       loadError = 'Couldn\'t load the latest data. Pull down to try again.';

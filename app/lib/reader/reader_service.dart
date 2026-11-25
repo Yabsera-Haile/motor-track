@@ -67,6 +67,16 @@ abstract final class ReaderService {
   static Future<void> updateUsernames(Iterable<String> usernames) =>
       _channel.invokeMethod<void>('updateUsernames', {'usernames': usernames.toList()});
 
+  /// Switches this phone's Reader to [to], only if its saved pattern is exactly
+  /// [fromRegex] (a template set up by hand is left alone). True if it switched.
+  static Future<bool> upgradeTemplate({required String fromRegex, required SmsTemplate to}) async =>
+      await _channel.invokeMethod<bool>('upgradePattern', {
+        'fromRegex': fromRegex,
+        'regex': to.regexSource,
+        'groups': to.groups,
+      }) ??
+      false;
+
   static Future<void> disable() => _channel.invokeMethod<void>('disable');
 
   /// Checks the inbox now (in the background). Returns false if the Reader is off.

@@ -4,7 +4,8 @@
 ///
 /// Literal text must match (spacing and case may vary); placeholders capture
 /// the parts we need. {skip} matches anything and is thrown away (the balance
-/// is never read or shared).
+/// is never read or shared). {num} matches a number and is thrown away too;
+/// templates made with Fix use it for numbers that change between messages.
 class SmsTemplate {
   SmsTemplate(this.pattern) : _regex = _compile(pattern) {
     for (final f in const ['amount', 'name', 'txid']) {
@@ -12,10 +13,20 @@ class SmsTemplate {
     }
   }
 
-  /// MTN Rwanda's wording as of November 2026.
+  /// MTN Rwanda's wording as of November 2026. Money sent from another network
+  /// (e.g. Airtel) adds "Message from sender: Sender:…,AcctId:…,FSP:Airtel."
+  /// before the balance, so anything may stand between the date and "Balance".
   static final mtnDefault = SmsTemplate(
-    'You have received {amount} RWF from {name} ({phone}) at {datetime} . Balance:{skip} RWF. FT Id: {txid}.',
+    'You have received {amount} RWF from {name} ({phone}) at {datetime}{skip}Balance:{skip} RWF. FT Id: {txid}.',
   );
+
+  /// The pattern Readers set up before 0.6.2 saved on the phone (the built-in
+  /// wording then, which only read money sent from MTN). Phones still on it are
+  /// switched to [mtnDefault] when the app opens. Kept as the exact text the
+  /// phones saved, since the phone compares it character by character.
+  static const mtnBeforeRegex =
+      r'^\s*\s*You\s*have\s*received\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*RWF\s*from\s*(.+?)\s*\(\s*([*0-9][*0-9 ]*?)\s*\)'
+      r'\s*at\s*(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}(?::\d{2})?)\s*\.\s*Balance:\s*(?:.*?)\s*RWF\.\s*FT\s*Id:\s*([A-Za-z0-9]+)\s*\.\s*';
 
   static const placeholders = ['amount', 'name', 'phone', 'datetime', 'txid', 'skip'];
 
@@ -39,18 +50,20 @@ class SmsTemplate {
   late final List<String> _order = _placeholder
       .allMatches(pattern)
       .map((m) => m.group(1)!)
-      .where((f) => f != 'skip')
+      .where((f) => f != 'skip' && f != 'num')
       .toList();
 
-  static final _placeholder = RegExp(r'\{(amount|name|phone|datetime|txid|skip)\}');
+  static final _placeholder = RegExp(r'\{(amount|name|phone|datetime|txid|skip|num)\}');
 
   static const _captures = {
     'amount': r'([0-9][0-9,]*(?:\.[0-9]+)?)',
     'name': r'(.+?)',
     'phone': r'([*0-9][*0-9 ]*?)',
     'datetime': r'(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}(?::\d{2})?)',
-    'txid': r'([A-Za-z0-9]+)',
+    // Letters and digits, with dots, dashes or slashes inside (e.g. CI241122.1534.A12345).
+    'txid': r'([A-Za-z0-9](?:[A-Za-z0-9./-]*[A-Za-z0-9])?)',
     'skip': r'(?:.*?)',
+    'num': r'(?:\d+)',
   };
 
   static RegExp _compile(String pattern) {
@@ -99,7 +112,9 @@ class SmsTemplate {
   /// Builds a template from a sample message and the exact text the user
   /// confirmed for each field, e.g. {'amount': '6000', 'name': 'Xxx MUGABO', ...}.
   /// Anything between the fields that changes from message to message (like the
-  /// balance) should be passed as 'skip'.
+  /// balance) can be passed as 'skip'. Numbers and repeats of a field in the
+  /// text between the fields are skipped too (see [_generalize]), so the
+  /// template fits other drivers' messages, not just the sample's.
   factory SmsTemplate.fromSample(String sample, Map<String, String> fields) {
     final spans = <(int, int, String)>[];
     var searchFrom = 0;
@@ -110,15 +125,30 @@ class SmsTemplate {
       spans.add((at, at + e.value.length, e.key));
       searchFrom = at + e.value.length;
     }
+    // Numbers are handled as {num}; repeats are text such as the name.
+    final repeats = fields.values.where((v) => v.length >= 3 && RegExp('[A-Za-z]').hasMatch(v)).toList();
     final out = StringBuffer();
     var last = 0;
     for (final (start, end, field) in spans) {
-      out.write(sample.substring(last, start));
+      out.write(_generalize(sample.substring(last, start), repeats));
       out.write('{$field}');
       last = end;
     }
-    out.write(sample.substring(last));
+    out.write(_generalize(sample.substring(last), repeats));
     return SmsTemplate(out.toString());
+  }
+
+  /// Text between the fields, with what differs from one message to the next
+  /// made into placeholders: numbers (an account id, a phone, a balance) into
+  /// {num}, and repeats of a field's text (e.g. "Sender:XXX MUGABO" after the
+  /// name) into {skip}. {num} only matches digits, so a field right before an
+  /// unmarked number (a name, then the phone) still ends in the right place.
+  static String _generalize(String literal, List<String> repeats) {
+    var s = literal.replaceAll(RegExp(r'\d+'), '{num}');
+    for (final v in repeats) {
+      s = s.replaceAll(v.replaceAll(RegExp(r'\d+'), '{num}'), '{skip}');
+    }
+    return s.replaceAll(RegExp(r'(\{skip\})+'), '{skip}');
   }
 
   /// A message that looks like money received but doesn't fit the template:

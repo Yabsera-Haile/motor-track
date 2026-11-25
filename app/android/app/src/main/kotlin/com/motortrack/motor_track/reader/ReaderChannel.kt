@@ -59,6 +59,17 @@ class ReaderChannel(private val activity: Activity) : MethodChannel.MethodCallHa
                     store.usernames = (call.argument<List<String>>("usernames") ?: emptyList()).map(ReaderParser::normName).toSet()
                     result.success(true)
                 }
+                "upgradePattern" -> {
+                    // Only a Reader still on the old built-in pattern; one set up by hand keeps its own.
+                    val s = store
+                    val upgrade = s.regex != null && s.regex == call.argument<String>("fromRegex")
+                    if (upgrade) {
+                        s.regex = call.argument("regex")
+                        s.groups = call.argument<List<String>>("groups") ?: emptyList()
+                        s.unreadable = 0
+                    }
+                    result.success(upgrade)
+                }
                 "disable" -> {
                     ReaderWorker.cancel(activity)
                     store.clear()

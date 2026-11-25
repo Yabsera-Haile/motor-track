@@ -2,7 +2,7 @@
 
 An internal Android app for a small motorbike rental business. Each driver pays a daily rent by MTN MoMo. Motor Track reads the M-Money SMS on the phone that receives the money, marks each driver as paid, alerts the team when someone is late or short, and reports on collections and bank deposits.
 
-**Version 0.6.1** · Android · Flutter app + free Supabase backend + Firebase push notifications
+**Version 0.6.2** · Android · Flutter app + free Supabase backend + Firebase push notifications
 
 <p>
   <img src="docs/screenshots/03-home.png" width="240" alt="Home screen: today's collection and vehicle cards">
@@ -255,7 +255,7 @@ Do this once, on the phone whose MoMo number drivers pay into (Settings → **Se
 
 1. **Permissions.** Allow **Read SMS**, and allow the app to ignore **battery saver**. Phones like Tecno, Infinix and Samsung otherwise stop the app in the background.
 2. **Pick the sender:** tap `M-Money` in the list of SMS senders.
-3. **Pick a sample:** tap a recent "You have received…" message. The app finds the amount, name, phone, date and transaction ID in it. If something is wrong, tap **Fix** and show it the right words.
+3. **Pick a sample:** tap a recent "You have received…" message. The app finds the amount, name, phone, date and transaction ID in it. It knows MTN's wording, including money sent from an Airtel number (those add "Message from sender: … FSP:Airtel" before the balance). If something is wrong, tap **Fix** and show it the right words. Numbers and names in the rest of the message are treated as changing, so the result fits every driver's messages, not just the sample's.
 4. **Almost done:** confirm the MoMo wallet is yours, choose whether to **import past payments** from registered drivers, and tap **Turn on Reader**.
 
 From then on, the Reader checks for new M-Money SMS straight away and also every 15 minutes, and uploads only payments from registered drivers. If the phone is offline, payments wait and upload later. The same SMS is never counted twice.
