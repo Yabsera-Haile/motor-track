@@ -230,7 +230,7 @@ class Repo extends ChangeNotifier {
       client
           .from('payments')
           .select(
-            'id, amount, paid_at, source, tx_id, held_by_member_id, recorded_by_member_id, note, '
+            'id, amount, paid_at, source, tx_id, held_by_member_id, recorded_by_member_id, note, for_date, '
             'allocations(amount, dues(due_date))',
           )
           .eq('vehicle_id', vehicleId)
@@ -245,7 +245,7 @@ class Repo extends ChangeNotifier {
     );
   }
 
-  /// Unpaid dues for one vehicle, oldest first (for the payment preview).
+  /// Unpaid dues for one vehicle, by date (for the payment preview).
   Future<List<DueRow>> openDues(String vehicleId) async {
     final rows = await client
         .from('v_dues')
@@ -278,6 +278,13 @@ class Repo extends ChangeNotifier {
   }
 
   /// Removes a payment recorded by mistake. The days it paid become open again.
+  /// Makes a payment count for [day] first (null: back to automatic). The
+  /// database places it again, with every later payment of that vehicle.
+  Future<void> setPaymentDay(String paymentId, DateTime? day) async {
+    await client.from('payments').update({'for_date': day == null ? null : isoDate(day)}).eq('id', paymentId);
+    await load();
+  }
+
   Future<void> removePayment(String paymentId) async {
     await client.from('payments').update({'deleted_at': DateTime.now().toUtc().toIso8601String()}).eq('id', paymentId);
     await load();

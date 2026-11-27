@@ -152,7 +152,7 @@ class ReportDue {
     required this.day,
     required this.amountDue,
     required this.status,
-    this.sentInPeriod = 0,
+    this.paidByCutoff = 0,
   });
 
   final String vehicleId;
@@ -161,25 +161,27 @@ class ReportDue {
   final DueStatus status;
 
   /// Money the driver sent during this due's period, wherever it went.
-  final int sentInPeriod;
+  /// What reached this day from payments sent before its Day missed time.
+  final int paidByCutoff;
 
-  static const columns = 'vehicle_id, due_date, amount_due, status, sent_in_period';
+  static const columns = 'vehicle_id, due_date, amount_due, status, paid_by_cutoff';
 
   factory ReportDue.fromRow(Map<String, dynamic> r) => ReportDue(
     vehicleId: r['vehicle_id'] as String,
     day: parseDate(r['due_date'] as String),
     amountDue: (r['amount_due'] as num).toInt(),
     status: dueStatusFromDb(r['status'] as String),
-    sentInPeriod: (r['sent_in_period'] as num).toInt(),
+    paidByCutoff: (r['paid_by_cutoff'] as num).toInt(),
   );
 
   bool get isRest => status == DueStatus.rest;
 
-  /// The day is over, it wasn't covered in time, and the driver sent nothing
-  /// during it. Days paid ahead by credit don't count.
+  /// The day is over, it wasn't covered in time, and nothing reached it before
+  /// its Day missed time. Days paid ahead by credit, or by money sent the next
+  /// morning before that time, don't count.
   bool get missed =>
       !isRest &&
-      sentInPeriod == 0 &&
+      paidByCutoff == 0 &&
       (status == DueStatus.late || status == DueStatus.partial || status == DueStatus.unpaid);
 
   bool get paidLate => status == DueStatus.late;
@@ -296,8 +298,8 @@ class CollectionsReport {
       final w = worst.first;
       final days = w.missed == 1 ? '1 day' : '${w.missed} days';
       return rows.length == 1
-          ? '$days with nothing sent.'
-          : 'Most missed days: ${w.vehicle.plate}, $days with nothing sent.';
+          ? '$days with nothing paid in time.'
+          : 'Most missed days: ${w.vehicle.plate}, $days with nothing paid in time.';
     }
     if (late > 0) return 'No missed days. ${late == 1 ? '1 day was' : '$late days were'} paid late.';
     return 'No missed days in this period.';

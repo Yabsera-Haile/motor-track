@@ -82,11 +82,12 @@ CardState describeCard(Vehicle v, VehicleToday? t, {required String deadline, Da
 
   final detail = '${rwf(t.currentPaid)} of ${rwf(t.currentDue)}';
   final wentToOlder = t.sentToday > t.currentPaid
-      ? '${rwf(t.sentToday)} sent ${v.periodWord} paid older days first'
+      ? '${rwf(t.sentToday)} sent ${v.periodWord} went to earlier days first'
       : null;
 
   // "Partial" only when part of the current amount is paid. Money that all
-  // went to older days leaves today "Not paid yet", with a note saying so.
+  // went to earlier days (yesterday, before its Day missed time) leaves today
+  // "Not paid yet", with a note saying so.
   if (t.currentPaid > 0) {
     return CardState(
       CardKind.partial,

@@ -34,14 +34,41 @@ void main() {
     expect(days.first.weekday, DateTime.monday);
   });
 
-  test('a payment fills the oldest open day first', () {
-    final open = [due(DateTime(2026, 11, 3), DueStatus.open), due(DateTime(2026, 11, 2), DueStatus.unpaid)];
-    final p = previewPayment(open, 9000);
-    expect(p.lines.map((l) => (l.$1.dueDate.day, l.$2)), [(2, 6000), (3, 3000)]);
-    expect(p.credit, 0);
+  group('a payment fills the closest day first', () {
+    // Today is Tue 3 Nov; Mon 2 Nov is unpaid, and so are Fri 30 and Sat 31 Oct.
+    final open = [
+      due(DateTime(2026, 10, 30), DueStatus.unpaid),
+      due(DateTime(2026, 10, 31), DueStatus.unpaid),
+      due(DateTime(2026, 11, 2), DueStatus.open),
+      due(DateTime(2026, 11, 3), DueStatus.open),
+    ];
+    // Every open day in the order money reaches it; 0 means it stays open.
+    List<(int, int)> days(PaymentPreview p) => [for (final l in p.lines) (l.$1.dueDate.day, l.$2)];
 
-    final more = previewPayment(open, 15000);
-    expect(more.credit, 3000, reason: 'left over after both days is credit');
+    test('in the evening: today, then the newest unpaid days', () {
+      final p = previewPayment(open, 15000, paidAt: DateTime(2026, 11, 3, 20));
+      expect(days(p), [(3, 6000), (2, 6000), (31, 3000), (30, 0)]);
+      expect(p.credit, 0);
+    });
+
+    test('before the Day missed time: yesterday, then today', () {
+      final p = previewPayment(open, 9000, paidAt: DateTime(2026, 11, 3, 3), grace: const Duration(hours: 7));
+      expect(days(p), [(2, 6000), (3, 3000), (31, 0), (30, 0)]);
+    });
+
+    test('with the Day missed time at midnight there is no grace window', () {
+      final p = previewPayment(open, 9000, paidAt: DateTime(2026, 11, 3, 3), grace: Duration.zero);
+      expect(days(p), [(3, 6000), (2, 3000), (31, 0), (30, 0)]);
+    });
+
+    test('a day picked by the team comes first', () {
+      final p = previewPayment(open, 6000, paidAt: DateTime(2026, 11, 3, 20), forDate: DateTime(2026, 10, 30));
+      expect(days(p), [(30, 6000), (3, 0), (2, 0), (31, 0)]);
+    });
+
+    test('what is left after every unpaid day is credit', () {
+      expect(previewPayment(open, 27000, paidAt: DateTime(2026, 11, 3, 20)).credit, 3000);
+    });
   });
 
   test('cover text names the days a payment paid', () {
@@ -69,7 +96,7 @@ void main() {
     expect(text, 'Nothing was sent that day. Covered by the 12,000 sent Mon 2 Nov at 18:44.');
   });
 
-  test('explains an unpaid day whose money went to older days', () {
+  test('explains an unpaid day whose money went to other days', () {
     final day = DateTime(2026, 11, 2);
     final (title, text) = describeDay(
       day,
@@ -80,7 +107,22 @@ void main() {
       deadline: '20:00',
     );
     expect(title, 'Mon 2 Nov · Unpaid');
-    expect(text, 'The 12,000 sent that day paid older days first, so this day is still open.');
+    expect(text, 'The 12,000 sent that day went to other days, so this day is still open.');
+  });
+
+  test('explains yesterday while it can still be paid first', () {
+    final day = DateTime(2026, 11, 2);
+    final (title, text) = describeDay(
+      day,
+      due(day, DueStatus.open),
+      const [],
+      patrick,
+      today: today,
+      deadline: '20:00',
+      cutoff: '07:00 next day',
+    );
+    expect(title, 'Mon 2 Nov · Still open');
+    expect(text, 'Nothing received yet. Money sent until 07:00 next day goes to this day first.');
   });
 
   test('future days and rest days', () {

@@ -69,6 +69,38 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
     if (ok == true) await repo.removePayment(p.id);
   }
 
+  /// Lets the team choose which day a payment counts for first.
+  Future<void> _pickPaymentDay(PaymentRow p, Vehicle v) async {
+    final today = kigaliToday();
+    final first = v.startDate.isAfter(today) ? today : v.startDate;
+    var initial = p.forDate ?? dateOnly(toKigali(p.paidAt));
+    if (initial.isBefore(first)) initial = first;
+    if (initial.isAfter(today)) initial = today;
+    final day = await showDatePicker(
+      context: context,
+      helpText: 'Count this ${rwf(p.amount)} RWF for',
+      initialDate: initial,
+      firstDate: first,
+      lastDate: today,
+    );
+    if (day == null || !mounted) return;
+    await _savePaymentDay(p, dateOnly(day));
+  }
+
+  Future<void> _savePaymentDay(PaymentRow p, DateTime? day) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await repo.setPaymentDay(p.id, day);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(day == null ? 'The payment is placed automatically again.' : 'Counts for ${shortDate(day)} first.'),
+        ),
+      );
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text("Couldn't save. Check your connection and try again.")));
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: repo,
@@ -152,10 +184,17 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
                         today: today,
                         selected: selected,
                         deadline: repo.settings.deadline,
+                        cutoff: repo.settings.missedLabel,
                         onSelect: (d) => setState(() => _selected = d),
                       ),
                       const SizedBox(height: 12),
-                      _PaymentsCard(payments: h.payments, repo: repo, onRemove: _removePayment),
+                      _PaymentsCard(
+                        payments: h.payments,
+                        repo: repo,
+                        onRemove: _removePayment,
+                        onPickDay: (p) => _pickPaymentDay(p, v),
+                        onAutomatic: (p) => _savePaymentDay(p, null),
+                      ),
                     ],
                   );
                 },
@@ -314,6 +353,7 @@ class _CalendarCard extends StatelessWidget {
     required this.today,
     required this.selected,
     required this.deadline,
+    required this.cutoff,
     required this.onSelect,
   });
 
@@ -323,6 +363,7 @@ class _CalendarCard extends StatelessWidget {
   final DateTime today;
   final DateTime selected;
   final String deadline;
+  final String cutoff;
   final ValueChanged<DateTime> onSelect;
 
   @override
@@ -336,6 +377,7 @@ class _CalendarCard extends StatelessWidget {
       vehicle,
       today: today,
       deadline: deadline,
+      cutoff: cutoff,
     );
 
     return Card(
@@ -539,10 +581,18 @@ class _Stat extends StatelessWidget {
 }
 
 class _PaymentsCard extends StatelessWidget {
-  const _PaymentsCard({required this.payments, required this.repo, required this.onRemove});
+  const _PaymentsCard({
+    required this.payments,
+    required this.repo,
+    required this.onRemove,
+    required this.onPickDay,
+    required this.onAutomatic,
+  });
   final List<PaymentRow> payments;
   final Repo repo;
   final ValueChanged<PaymentRow> onRemove;
+  final ValueChanged<PaymentRow> onPickDay;
+  final ValueChanged<PaymentRow> onAutomatic;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -559,7 +609,13 @@ class _PaymentsCard extends StatelessWidget {
             ),
           for (final (i, p) in payments.indexed) ...[
             if (i > 0) const Padding(padding: EdgeInsets.only(right: 12), child: Divider()),
-            _PaymentRowTile(payment: p, repo: repo, onRemove: () => onRemove(p)),
+            _PaymentRowTile(
+              payment: p,
+              repo: repo,
+              onRemove: () => onRemove(p),
+              onPickDay: () => onPickDay(p),
+              onAutomatic: () => onAutomatic(p),
+            ),
           ],
         ],
       ),
@@ -568,10 +624,18 @@ class _PaymentsCard extends StatelessWidget {
 }
 
 class _PaymentRowTile extends StatelessWidget {
-  const _PaymentRowTile({required this.payment, required this.repo, required this.onRemove});
+  const _PaymentRowTile({
+    required this.payment,
+    required this.repo,
+    required this.onRemove,
+    required this.onPickDay,
+    required this.onAutomatic,
+  });
   final PaymentRow payment;
   final Repo repo;
   final VoidCallback onRemove;
+  final VoidCallback onPickDay;
+  final VoidCallback onAutomatic;
 
   @override
   Widget build(BuildContext context) {
@@ -614,6 +678,14 @@ class _PaymentRowTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(p.coverText, style: const TextStyle(fontSize: 13, color: Palette.ink2)),
+                if (p.forDate != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      'Counts for ${shortDate(p.forDate!)} first (picked by the team)',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Palette.ink),
+                    ),
+                  ),
                 const SizedBox(height: 2),
                 Text(meta, style: const TextStyle(fontSize: 12, color: Palette.ink2)),
                 if ((p.note ?? '').isNotEmpty)
@@ -634,9 +706,15 @@ class _PaymentRowTile extends StatelessWidget {
           PopupMenuButton<String>(
             tooltip: 'Payment actions',
             icon: const Icon(Icons.more_vert, size: 20, color: Palette.ink2),
-            onSelected: (_) => onRemove(),
-            itemBuilder: (_) => const [
-              PopupMenuItem(
+            onSelected: (action) => switch (action) {
+              'day' => onPickDay(),
+              'auto' => onAutomatic(),
+              _ => onRemove(),
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'day', child: Text('Count for a day…')),
+              if (p.forDate != null) const PopupMenuItem(value: 'auto', child: Text('Place automatically')),
+              const PopupMenuItem(
                 value: 'remove',
                 child: Text('Remove payment', style: TextStyle(color: Palette.bad)),
               ),

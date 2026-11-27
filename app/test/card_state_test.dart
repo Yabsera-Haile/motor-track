@@ -99,13 +99,13 @@ void main() {
     final s = describe(vehicle(), today(sent: 6000));
     expect(s.kind, CardKind.unpaid);
     expect('${s.label} · ${s.detail}', 'Not paid yet · 0 of 6,000');
-    expect(s.note, '6,000 sent today paid older days first');
+    expect(s.note, '6,000 sent today went to earlier days first');
   });
 
   test('...and what is still owed from before', () {
     final s = describe(vehicle(), today(sent: 6000, overdue: 6000, oldest: DateTime(2026, 11, 2)));
     expect('${s.label} · ${s.detail}', 'Not paid yet · 0 of 6,000');
-    expect(s.note, '6,000 sent today paid older days first. Also owes 6,000 from Mon 2 Nov');
+    expect(s.note, '6,000 sent today went to earlier days first. Also owes 6,000 from Mon 2 Nov');
     expect(s.tone, Tone.bad);
   });
 

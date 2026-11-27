@@ -165,7 +165,7 @@ class _RecordPaymentSheetState extends State<_RecordPaymentSheet> {
                     const SizedBox(height: 14),
                     _Preview(
                       loading: snap.connectionState != ConnectionState.done,
-                      preview: previewPayment(open, _value),
+                      preview: previewPayment(open, _value, paidAt: _when, grace: widget.repo.settings.grace),
                       today: kigaliToday(),
                     ),
                   ],
@@ -327,7 +327,10 @@ class _Preview extends StatelessWidget {
             ),
           const Padding(
             padding: EdgeInsets.only(top: 10),
-            child: Text('Oldest unpaid day first.', style: TextStyle(fontSize: 12, color: Palette.ink2)),
+            child: Text(
+              'The day it is sent first (yesterday, if before the Day missed time), then the latest unpaid days.',
+              style: TextStyle(fontSize: 12, color: Palette.ink2),
+            ),
           ),
         ],
       ),

@@ -12,7 +12,11 @@ class DueRow {
     required this.amountPaid,
     required this.status,
     required this.sentInPeriod,
-  });
+    DateTime? periodStart,
+    DateTime? periodEnd,
+    this.paidByCutoff = 0,
+  }) : periodStart = periodStart ?? dueDate,
+       periodEnd = periodEnd ?? dueDate;
 
   final String id;
   final DateTime dueDate;
@@ -22,7 +26,16 @@ class DueRow {
   final DueStatus status;
   final int sentInPeriod;
 
+  /// The days this due covers (one day for daily bikes, a week or a month otherwise).
+  final DateTime periodStart;
+  final DateTime periodEnd;
+
+  /// What reached this day from payments sent before its Day missed time.
+  final int paidByCutoff;
+
   int get remaining => amountDue - amountPaid;
+
+  bool covers(DateTime day) => !day.isBefore(periodStart) && !day.isAfter(periodEnd);
 
   factory DueRow.fromRow(Map<String, dynamic> r) => DueRow(
     id: r['id'] as String,
@@ -32,12 +45,15 @@ class DueRow {
     amountPaid: r['amount_paid'] as int,
     status: dueStatusFromDb(r['status'] as String),
     sentInPeriod: r['sent_in_period'] as int,
+    periodStart: r['period_start'] == null ? null : parseDate(r['period_start'] as String),
+    periodEnd: r['period_end'] == null ? null : parseDate(r['period_end'] as String),
+    paidByCutoff: (r['paid_by_cutoff'] as num?)?.toInt() ?? 0,
   );
 }
 
 enum PaymentSource { momo, cash, other }
 
-/// A payment with the days it paid (oldest first).
+/// A payment with the days it paid (in date order).
 class PaymentRow {
   const PaymentRow({
     required this.id,
@@ -49,6 +65,7 @@ class PaymentRow {
     this.heldById,
     this.recordedById,
     this.note,
+    this.forDate,
   });
 
   final String id;
@@ -60,6 +77,9 @@ class PaymentRow {
   final String? heldById;
   final String? recordedById;
   final String? note;
+
+  /// The day the team picked for this payment; null when it is placed automatically.
+  final DateTime? forDate;
 
   int get credit => amount - covers.fold(0, (t, c) => t + c.$2);
 
@@ -79,6 +99,7 @@ class PaymentRow {
       heldById: r['held_by_member_id'] as String?,
       recordedById: r['recorded_by_member_id'] as String?,
       note: r['note'] as String?,
+      forDate: r['for_date'] == null ? null : parseDate(r['for_date'] as String),
     );
   }
 
@@ -128,6 +149,7 @@ DayCell cellForStatus(DueStatus status) => switch (status) {
   Vehicle v, {
   required DateTime today,
   required String deadline,
+  String cutoff = '07:00 next day',
 }) {
   final title = '${weekdayShort[day.weekday - 1]} ${dateOnlyLabel(day)}';
   if (due == null) {
@@ -162,10 +184,14 @@ DayCell cellForStatus(DueStatus status) => switch (status) {
     DueStatus.rest => ('$title · Rest day', 'No payment expected.'),
     DueStatus.onTime => ('$title · Paid on time', '${rwf(due.amountDue)} RWF. ${coveredBy()}'),
     DueStatus.late => ('$title · Paid late', '$nothingSent${coveredBy()}'),
+    DueStatus.open when due.dueDate.isBefore(today) => (
+      '$title · Still open',
+      'Nothing received yet. Money sent until $cutoff goes to this day first.',
+    ),
     DueStatus.open => (
       '$title · Due ${due.dueDate == today ? 'today' : shortDate(due.dueDate)}',
       due.sentInPeriod > 0
-          ? 'The ${rwf(due.sentInPeriod)} sent so far paid older days first. ${rwf(due.remaining)} RWF still due by $deadline.'
+          ? 'The ${rwf(due.sentInPeriod)} sent so far went to earlier days first. ${rwf(due.remaining)} RWF still due by $deadline.'
           : 'Nothing received yet. ${rwf(due.amountDue)} RWF due by $deadline.',
     ),
     DueStatus.partialOpen => (
@@ -179,7 +205,7 @@ DayCell cellForStatus(DueStatus status) => switch (status) {
     DueStatus.unpaid => (
       '$title · Unpaid',
       due.sentInPeriod > 0
-          ? 'The ${rwf(due.sentInPeriod)} sent that day paid older days first, so this day is still open.'
+          ? 'The ${rwf(due.sentInPeriod)} sent that day went to other days, so this day is still open.'
           : 'Nothing paid toward this day yet.',
     ),
   };
@@ -189,15 +215,43 @@ DayCell cellForStatus(DueStatus status) => switch (status) {
 String dateOnlyLabel(DateTime d) =>
     '${d.day} ${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month - 1]}';
 
-/// What a new payment would pay off, oldest unpaid day first.
+/// What a new payment would pay off, in the order the database uses
+/// (recompute_vehicle): the day picked for it, then yesterday if it is sent
+/// before yesterday's Day missed time, then the day it is sent, then older
+/// unpaid days newest first. What is left becomes credit for the next days.
 class PaymentPreview {
   const PaymentPreview(this.lines, this.credit);
   final List<(DueRow, int)> lines;
   final int credit;
 }
 
-PaymentPreview previewPayment(List<DueRow> open, int amount) {
-  final sorted = [...open]..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+/// [paidAt] is Kigali wall-clock time; [grace] is the Day missed time after
+/// the end of a day (TeamSettings.grace).
+PaymentPreview previewPayment(
+  List<DueRow> open,
+  int amount, {
+  required DateTime paidAt,
+  Duration grace = const Duration(hours: 7),
+  DateTime? forDate,
+}) {
+  final at = DateTime.utc(paidAt.year, paidAt.month, paidAt.day, paidAt.hour, paidAt.minute);
+  final day = DateTime(paidAt.year, paidAt.month, paidAt.day);
+  int rank(DueRow d) {
+    final cutoff = DateTime.utc(d.dueDate.year, d.dueDate.month, d.dueDate.day + 1).add(grace);
+    if (forDate != null && d.covers(forDate)) return 0;
+    if (d.dueDate.isBefore(day) && at.isBefore(cutoff)) return 1;
+    if (d.covers(day)) return 2;
+    if (d.dueDate.isBefore(day)) return 3;
+    return 4;
+  }
+
+  final sorted = [...open.where((d) => d.kind == 'due')]
+    ..sort((a, b) {
+      final ra = rank(a), rb = rank(b);
+      if (ra != rb) return ra.compareTo(rb);
+      // Missed days newest first; everything else soonest first.
+      return ra == 3 ? b.dueDate.compareTo(a.dueDate) : a.dueDate.compareTo(b.dueDate);
+    });
   var left = amount;
   final lines = <(DueRow, int)>[];
   for (final d in sorted) {

@@ -51,12 +51,15 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 const Divider(),
                 ListTile(
-                  title: const Text('Day missed alert'),
-                  subtitle: const Text("One summary of the bikes that didn't pay in full"),
+                  title: const Text('Day missed at'),
+                  subtitle: const Text(
+                    'Until then, money sent fills the previous day first. Then that day counts as missed '
+                    "and one summary of the bikes that didn't pay in full is sent.",
+                  ),
                   trailing: _Value(repo.settings.missedLabel),
                   onTap: () => _pick<String>(
                     context,
-                    title: 'Day missed alert',
+                    title: 'Day missed at',
                     current: repo.settings.missedAlertOffset,
                     choices: TeamSettings.missedChoices,
                     save: (v) => repo.updateSettings({'missed_alert_offset': v}),
@@ -137,7 +140,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 18),
           const Text(
-            'Motor Track 0.6.2 · MVP',
+            'Motor Track 0.7.0 · MVP',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: Palette.ink2),
           ),

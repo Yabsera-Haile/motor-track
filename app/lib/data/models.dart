@@ -264,17 +264,32 @@ class TeamSettings {
 
   static const fallback = TeamSettings(deadline: '20:00', missedAlertOffset: '07:00:00');
 
-  /// The choices offered for the "Day missed" alert, as Postgres intervals.
+  /// The choices for the "Day missed" time, as Postgres intervals from the end
+  /// of the day. Until then a payment fills the previous day first (the grace
+  /// window); then the day counts as missed and the Day missed alert is sent.
   static const missedChoices = {
     '-01:00:00': '23:00 same day',
     '00:00:00': 'Midnight',
+    '03:00:00': '03:00 next day',
+    '05:00:00': '05:00 next day',
     '07:00:00': '07:00 next day',
     '08:00:00': '08:00 next day',
+    '10:00:00': '10:00 next day',
+    '12:00:00': '12:00 next day',
+    '14:00:00': '14:00 next day',
   };
 
   static const silenceChoices = [3, 6, 12, 24];
 
   String get missedLabel => missedChoices[missedAlertOffset] ?? missedAlertOffset;
+
+  /// The Day missed time as a length after the day ends (negative: before).
+  Duration get grace {
+    final m = RegExp(r'^(-)?(\d+):(\d{2})').firstMatch(missedAlertOffset);
+    if (m == null) return const Duration(hours: 7);
+    final d = Duration(hours: int.parse(m.group(2)!), minutes: int.parse(m.group(3)!));
+    return m.group(1) == null ? d : -d;
+  }
 
   factory TeamSettings.fromRow(Map<String, dynamic> r) => TeamSettings(
     deadline: (r['deadline_time'] as String).substring(0, 5),

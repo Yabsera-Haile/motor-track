@@ -23,7 +23,7 @@ ReportData octoberData({List<Deposit> deposits = const []}) {
         day: oct(d),
         amountDue: rest ? 0 : 6000,
         status: rest ? DueStatus.rest : status ?? DueStatus.onTime,
-        sentInPeriod: sent,
+        paidByCutoff: sent,
       ),
     );
     if (sent > 0) payments.add(ReportPayment(vehicleId: id, amount: sent, day: oct(d)));
@@ -98,7 +98,7 @@ void main() {
       expect(r.late, 9);
       expect(r.rest, 8);
       expect(r.owedNow, 6000);
-      expect(r.insight, 'Most missed days: RD 907 F, 4 days with nothing sent.');
+      expect(r.insight, 'Most missed days: RD 907 F, 4 days with nothing paid in time.');
     });
 
     test('per vehicle, sorted by plate', () {
@@ -120,7 +120,7 @@ void main() {
       expect(r.collected, 162000);
       expect(r.rate, 100);
       expect(r.owedNow, 0);
-      expect(r.insight, '2 days with nothing sent.');
+      expect(r.insight, '2 days with nothing paid in time.');
       expect(r.vehicles.length, 3, reason: 'the chips still offer all three');
     });
 
@@ -129,14 +129,15 @@ void main() {
       expect(r.rows.length, 3);
     });
 
-    test('a day paid ahead by credit is not missed; nothing sent but covered late is', () {
-      ReportDue due(DueStatus s, {int sent = 0}) =>
-          ReportDue(vehicleId: 'v', day: oct(1), amountDue: 6000, status: s, sentInPeriod: sent);
-      final ahead = due(DueStatus.onTime);
+    test('a day paid ahead by credit is not missed; nothing paid by its cutoff but covered late is', () {
+      ReportDue due(DueStatus s, {int inTime = 0}) =>
+          ReportDue(vehicleId: 'v', day: oct(1), amountDue: 6000, status: s, paidByCutoff: inTime);
+      final ahead = due(DueStatus.onTime, inTime: 6000);
       final behind = due(DueStatus.late);
-      final sentForOlder = due(DueStatus.unpaid, sent: 6000);
+      final partly = due(DueStatus.partial, inTime: 3000);
+      final nothing = due(DueStatus.unpaid);
       final today = due(DueStatus.open);
-      expect([ahead.missed, behind.missed, sentForOlder.missed, today.missed], [false, true, false, false]);
+      expect([ahead.missed, behind.missed, partly.missed, nothing.missed, today.missed], [false, true, false, true, false]);
     });
 
     test('daily bars for a month, labelled every 7 days', () {

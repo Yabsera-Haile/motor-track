@@ -2,7 +2,7 @@
 
 An internal Android app for a small motorbike rental business. Each driver pays a daily rent by MTN MoMo. Motor Track reads the M-Money SMS on the phone that receives the money, marks each driver as paid, alerts the team when someone is late or short, and reports on collections and bank deposits.
 
-**Version 0.6.2** · Android · Flutter app + free Supabase backend + Firebase push notifications
+**Version 0.7.0** · Android · Flutter app + free Supabase backend + Firebase push notifications
 
 <p>
   <img src="docs/screenshots/03-home.png" width="240" alt="Home screen: today's collection and vehicle cards">
@@ -44,7 +44,7 @@ More detail on the business rules, decisions and data model is in [docs/PLAN.md]
 - **Payments record themselves.** The phone that receives MoMo reads each "You have received…" M-Money SMS, matches the sender to a driver and records the payment. Other SMS never leave the phone.
 - **Today at a glance.** How much came in today, who paid, who is short, who hasn't paid yet, and what each driver still owes from earlier days.
 - **Cash too.** Record cash payments by hand, and note who is holding the money.
-- **Oldest debt first.** A payment always clears the oldest unpaid day first, so nobody has to work out which day it was for.
+- **Closest day first.** A payment fills the day it was sent, or yesterday if it came before the Day missed time the next morning. Extra money goes to the newest missed days, then becomes credit for the next days. The team can pick another day for any payment.
 - **Alerts on every phone.** At the deadline (default 20:00) if a bike hasn't paid in full, the next morning if a day was missed, when a payment arrives, when someone overpays, and if the MoMo phone stops reading SMS.
 - **Message a driver** with a ready-made reminder in Kinyarwanda and English. It opens your own SMS app; nothing is sent automatically.
 - **Reports** for today, this week, this month, any month or any date range: collected vs expected, collection rate, missed and late days, charts, a payment calendar and a per-vehicle table.
@@ -113,7 +113,7 @@ Tap a card to open it. You see:
 - **Owes** (or **Credit** if the driver paid ahead), and since when.
 - **Record cash payment** and **Message driver** buttons.
 - A **calendar of the last 5 weeks**. Each day is coloured: green paid on time, orange paid late, red outline missed, grey rest day, outlined today. Tap a day to see what was paid for it.
-- The **payment list** further down, with MoMo or cash tags. Each payment's **⋮** menu can remove it if it was a mistake.
+- The **payment list** further down, with MoMo or cash tags. Each payment's **⋮** menu has **Count for a day…** (make it pay a chosen day first, for example when a driver says a 03:00 payment is for today, not yesterday), **Place automatically** (undo that), and **Remove payment** for a mistake.
 - The pencil (top right) edits the vehicle.
 
 <br clear="right">
@@ -125,7 +125,7 @@ Tap a card to open it. You see:
 From a card's **⋮** menu or the vehicle page, tap **Record cash payment**.
 
 1. Type the **amount**, or tap a shortcut such as **6,000** or **All owed**.
-2. **This payment covers** shows which days the money will clear. It always pays the **oldest unpaid day first**.
+2. **This payment covers** shows which days the money will clear: the day it is sent (or yesterday, before the Day missed time), then the latest unpaid days.
 3. Choose **Cash** or **Other**.
 4. **Who has the money?** Pick the team member holding it. This feeds the [Deposits](#9-deposits) tab.
 5. Check the date and time, add a note if you like, and tap **Save payment**.
@@ -167,7 +167,7 @@ Alerts arrive as phone notifications on every team member's phone and are kept i
 |---|---|
 | **Not paid by 20:00** | At the deadline, if a bike has sent nothing for today |
 | **Short by 20:00** | At the deadline, if a bike has sent part of today's amount |
-| **Day missed** | The next morning (default 07:00), one summary of the bikes that didn't pay in full |
+| **Day missed** | At the Day missed time (e.g. 07:00 next day), one summary of the bikes that didn't pay in full. From then on that day is arrears |
 | **Payment received** | Each new payment, with what the driver still owes |
 | **Overpayment** | When a driver sends more than they owe; the extra becomes credit for the next days |
 | **Reader offline** | If the MoMo phone hasn't checked its SMS for 6 hours (daytime only) |
@@ -199,7 +199,7 @@ The **Reports** tab has two parts, **Collections** and **Deposits**.
 |---|---|
 | **Collected** | Money received in the period, against what was expected |
 | **Collection rate** | Collected ÷ expected |
-| **Days missed** | Due days on which the driver sent nothing at all |
+| **Days missed** | Due days with nothing paid toward them by their Day missed time |
 | **Paid late** | Days that were only cleared after their date |
 | **Owed now** | Everything overdue right now, from any date |
 | **Rest days** | Days with no payment expected |
@@ -242,7 +242,7 @@ Tap a deposit in the history to see it in full or remove it if it was a mistake.
 - **Reader:** turn the MoMo phone's SMS reading on or off, or set it up.
 - **Alerts:**
   - **Notifications on this phone** and **Test notification** (sends one to every phone, to check they all receive alerts).
-  - **Payment deadline** (default 20:00) and **Day missed alert** (default 07:00 next day). These are shared by the whole team.
+  - **Payment deadline** (default 20:00) and **Day missed at** (default 07:00 next day; from 23:00 the same day to 14:00 the next). Until the Day missed time, money sent fills the previous day first; then that day counts as missed. These are shared by the whole team.
   - **Payment notifications**, **Overpayment alerts** and **Reader offline alert** switches.
 - **Messages to drivers:** edit the three message templates. Words in `{curly brackets}` such as `{name}` and `{amount}` are filled in automatically.
 - **Team:** the members and their MoMo numbers.
@@ -289,7 +289,7 @@ flowchart LR
   EF --> FCM[Firebase Cloud Messaging] --> APP
 ```
 
-- **The database does the bookkeeping.** Daily dues, oldest-debt-first allocation, statuses and alerts all run inside Postgres, so every phone shows the same numbers and nothing depends on one phone being on.
+- **The database does the bookkeeping.** Daily dues, closest-day-first allocation, statuses and alerts all run inside Postgres, so every phone shows the same numbers and nothing depends on one phone being on.
 - **A scheduled job runs every 5 minutes** (`private.tick()`): it creates the day's dues, runs the deadline and day-missed checks and watches the Reader.
 - **Alerts become push notifications** through a small Edge Function that sends them with Firebase Cloud Messaging.
 - **Security:** row-level security on every table. A phone can read or write only after joining with the team code (it gets an invisible anonymous sign-in). All times use Africa/Kigali.

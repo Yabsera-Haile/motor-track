@@ -356,7 +356,7 @@ class _CollectionsView extends StatelessWidget {
         _KpiGrid([
           _Kpi('Collected', rwf(r.collected), sub: 'RWF, of ${rwf(r.expected)} expected'),
           _Kpi('Collection rate', rate == null ? '–' : '$rate%', bar: rate == null ? null : rate / 100),
-          _Kpi('Days missed', '${r.missed}', sub: 'due days with nothing sent'),
+          _Kpi('Days missed', '${r.missed}', sub: 'nothing paid by the Day missed time'),
           _Kpi('Paid late', '${r.late}', sub: 'days cleared after their date'),
           _Kpi(
             'Owed now',

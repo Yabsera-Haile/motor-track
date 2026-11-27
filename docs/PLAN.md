@@ -10,7 +10,7 @@ Status (4 Nov 2026): milestones 1 to 3 work on the real project. The app has an 
 
 | Topic | Decision |
 |---|---|
-| Late payment | **Oldest debt first.** A payment clears the oldest unpaid day, then the next. Reports still show a day paid after it was due as "late". |
+| Late payment | **Closest day first** (since 26 Nov 2026; before that, oldest debt first). A payment fills the day it is sent, or yesterday if sent before the Day missed time (the grace window, e.g. 03:00 next day). Extra money goes to the newest missed days, then to future days as credit. The team can pick another day for any payment. A day paid after its own date is still "late". |
 | Partial payment | Payments in one period **add up** (3,000 + 3,000 = paid). Alert at the deadline (default 20:00) if the total is still short. Overpayment (money left over after all debt is cleared) alerts right away and becomes credit for future days. |
 | Rest days | **Fixed weekdays only**, set per vehicle (e.g. every Sunday). Daily vehicles only. |
 | "Day passed" alert | Default **07:00 next morning**. Changeable in Settings to 23:00, midnight, 07:00 or 08:00. |
@@ -57,7 +57,7 @@ flowchart LR
     P -->|matched only| Q[Upload queue<br/>retries when offline]
   end
   Q -->|HTTPS| DB[(Supabase<br/>Postgres)]
-  DB --> AL[Recompute dues<br/>oldest debt first]
+  DB --> AL[Recompute dues<br/>closest day first]
   CRON[Cron: every 5 min] --> DB
   DB -->|on alert| EF[Edge Function: push]
   EF --> FCM[Firebase Cloud Messaging]
@@ -88,12 +88,33 @@ A *due* is one amount a vehicle owes for one period.
 - **Deactivating** stops new dues. Today's due is removed if nothing has been paid toward it.
 - **Changing the amount** applies from today's due onward. Past dues don't change.
 
-### 4.2 Paying off dues (oldest debt first)
-For each vehicle, payments are applied in time order to dues in date order:
+### 4.2 Paying off dues (closest day first)
+For each vehicle, payments are applied in time order. Each payment fills unpaid days in this order, until it is used up:
 
-1. Each payment fills the **oldest due that isn't fully paid**, then the next, until the payment is used up.
-2. Money left over once every due so far is paid becomes **credit**. It pays future dues automatically when they're created.
-3. This is recalculated from scratch whenever a payment is added, edited or deleted, or a due is created. With this little data, that takes milliseconds and keeps things correct.
+1. **The day the team picked** for it, if any (vehicle page → payment → *Count for a day…*).
+2. **Yesterday**, if the payment was sent before yesterday's **Day missed time** (Settings, e.g. 03:00 or 07:00 next day). This is the grace window: yesterday counts as paid late, not missed.
+3. **The day it was sent.**
+4. **Older unpaid days, newest first.**
+5. **Future days, soonest first**, as credit (rest days are skipped, since nothing is due on them). Credit pays future dues automatically when they're created.
+
+A day becomes **arrears** at its Day missed time: until then it shows as still open, and at that moment the Day missed alert is sent. This is recalculated from scratch whenever a payment is added, edited, deleted or given a day, a due is created, or the Day missed time changes. With this little data, that takes milliseconds and keeps things correct.
+
+| # | Sent | Amount | Situation | Result |
+|---|---|---|---|---|
+| 1 | 20:00 | 6k | Nothing owed | Today paid |
+| 2 | 03:00 | 6k | Yesterday unpaid | Yesterday paid late; today pending |
+| 3 | 03:00 | 6k | Yesterday already paid | Today paid early |
+| 4 | 03:00 | 12k | Yesterday unpaid | Yesterday paid late, today paid |
+| 5 | 03:00 | 6k | Yesterday unpaid, older arrears | Yesterday paid late; arrears unchanged |
+| 6 | 03:00 | 18k | Yesterday unpaid, 6k arrears | Yesterday, today and arrears all cleared |
+| 7 | 20:00 | 6k | Yesterday unpaid (now arrears) | Today paid; arrears stays at 6k and is flagged |
+| 8 | 20:00 | 12k | Today unpaid, 6k arrears | Today paid, arrears cleared |
+| 9 | 20:00 | 6k | Today paid, no arrears | 6k credit for tomorrow |
+| 10 | 20:00 | 3k | Today unpaid | Today partly paid; the other 3k becomes arrears at the Day missed time |
+| 11 | 03:00 | 6k | Yesterday unpaid, team picks "today" | Today paid; yesterday becomes arrears at the Day missed time |
+| 12 | 15:00 | 6k | Yesterday unpaid, grace over | Today paid; yesterday stays in arrears |
+
+These rows (with a 14:00 Day missed time) are tested in `supabase/tests/database/closest_day.test.sql`.
 
 **Status of a due** (shown on cards, the calendar and in reports):
 
@@ -103,16 +124,14 @@ For each vehicle, payments are applied in time order to dues in date order:
 | Paid late | Fully paid, but after the due date | Amber |
 | Partial | Some money received, still short | Amber outline |
 | Unpaid | Nothing received | Red |
-| Due today | Today's due, not yet paid, deadline not passed | Grey |
+| Due / still open | Not yet paid, and its Day missed time hasn't come | Grey |
 | Rest day | No payment expected | Light grey |
 
 **Report counts:**
-- **Days missed** = due days on which the driver sent **nothing**. A rest day never counts.
+- **Days missed** = due days that had **nothing paid toward them by their Day missed time**. Days paid ahead by credit, or the next morning inside the grace window, don't count. A rest day never counts.
 - **Paid late** = dues that were fully paid only after their due date.
 - **Owed now** = total overdue right now, across all dates.
 - **Collection rate** = money received in the period ÷ money expected in the period.
-
-**Side effect of oldest-debt-first:** if a driver stays behind, every following day shows as *paid late* until they catch up. Example: they send 3,000 short on Monday, then exactly 6,000 each day after. Each new payment first finishes the previous day, so the shortfall rolls forward. That's accurate, because they really are behind, and **Days missed** still counts only days with nothing sent.
 
 **On the Home card**, today's status uses what was **sent today** (e.g. "Partial · 3,000 of 6,000"). Older debt is shown as its own line ("Also owes 6,000 from Mon 2 Nov").
 
@@ -279,7 +298,7 @@ I can run these installs once you approve them, or you can do them yourself:
 |---|---|---|---|
 | 0 | Setup | Accounts ready, repo created, Flutter app runs on your phone, database tables created | **Done** |
 | 1 | Join + vehicles | Join with team code. Add / edit / delete / activate vehicles. Search works. Data shows on every phone. | **Done** |
-| 2 | Dues + payments | Daily/weekly/monthly dues with rest days. Manual payments. Oldest-debt-first is correct (with tests). Today's total + card statuses. Vehicle detail. | **Done** |
+| 2 | Dues + payments | Daily/weekly/monthly dues with rest days. Manual payments. Debt allocation is correct (with tests; closest day first since 26 Nov). Today's total + card statuses. Vehicle detail. | **Done** |
 | 3 | Reader | Setup wizard, receiver + inbox scan, offline queue, catch-up import. Tested with real M-Money SMS. | **Done** (0.3.1, tested on the MoMo phone) |
 | 4 | Alerts | Push on all phones: deadline, missed day, overpayment, Reader health. Alerts list. Message-driver sheet. | **Done** (0.4.1). Still to do: a native speaker checks the Kinyarwanda, and a test notification on all 3 phones |
 | 5 | Deposits | Record deposits, see per-member holdings and history | **Done** (0.5.0) |
