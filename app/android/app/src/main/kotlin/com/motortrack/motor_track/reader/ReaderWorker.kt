@@ -39,12 +39,19 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val url = store.url
         val key = store.publishableKey
         val readerKey = store.readerKey
-        val regex = store.regex
         val sender = store.sender
-        if (url == null || key == null || readerKey == null || regex == null || sender == null) return Result.success()
+        val parser = ReaderParser.ofTemplates(store.templates)
+        if (url == null || key == null || readerKey == null || sender == null || parser.isEmpty) return Result.success()
 
         val api = ReaderApi(url, key)
-        val parser = ReaderParser(regex, store.groups)
+
+        // 0. Needs review: messages a template now reads (e.g. one just added) go to the queue.
+        val review = store.review()
+        val nowReadable = review.filter { it.address.equals(sender, ignoreCase = true) && parser.parse(it.body) != null }
+        if (nowReadable.isNotEmpty()) {
+            store.addToQueue(nowReadable.map(ReviewSms::toQueued))
+            store.setReview(review - nowReadable.toSet())
+        }
 
         // 1. Heartbeat, and the latest usernames to look for.
         try {
@@ -59,18 +66,14 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             return Result.retry()
         }
 
-        // 2. Pull new messages from the sender into the queue.
-        var unreadable = store.unreadable
+        // 2. Pull new messages from the sender into the queue. Money received that
+        //    no template reads goes to Needs review instead of being skipped.
         if (hasSmsPermission(context)) {
             val (fresh, newest) = readInbox(context, sender, store.checkpointMillis)
-            val readable = fresh.filter {
-                val ok = parser.parse(it.body) != null
-                if (!ok && ReaderParser.looksLikeIncoming(it.body)) unreadable++
-                ok
-            }
+            val (readable, other) = fresh.partition { parser.parse(it.body) != null }
             store.addToQueue(readable)
+            store.addToReview(other.filter { ReaderParser.looksLikeIncoming(it.body) }.map { toReview(it) })
             if (newest > store.checkpointMillis) store.checkpointMillis = newest
-            store.unreadable = unreadable
         } else {
             store.lastError = "SMS permission is off. Turn it on in Settings."
         }
@@ -81,9 +84,17 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         var uploaded = 0
         var handled = 0
         for ((i, sms) in queue.withIndex()) {
+            // Only the M-Money sender is ever read (the queue may predate a change of sender).
+            if (!sms.address.equals(sender, ignoreCase = true)) continue
             val p = parser.parse(sms.body)
-            val id = p?.txId ?: "h:${sms.body.hashCode()}"
-            if (p == null || id in recent || ReaderParser.normName(p.name) !in store.usernames) {
+            if (p == null) {
+                // Queued straight from the receiver, then found unreadable.
+                if (ReaderParser.looksLikeIncoming(sms.body)) store.addToReview(listOf(toReview(sms)))
+                handled++
+                continue
+            }
+            val id = p.txId
+            if (id in recent || ReaderParser.normName(p.name) !in store.usernames) {
                 handled++
                 if (id !in recent) recent.add(id)
                 continue
@@ -110,11 +121,12 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         store.uploadedTotal = store.uploadedTotal + uploaded
         store.lastRunMillis = System.currentTimeMillis()
         store.lastError = null
+        val waiting = store.unreadable
         store.lastResult = when {
             uploaded > 0 -> "Sent $uploaded new payment${if (uploaded == 1) "" else "s"}"
             handled > 0 -> "Checked $handled message${if (handled == 1) "" else "s"}, no new payments"
             else -> "No new messages"
-        }
+        } + if (waiting > 0) " · $waiting to review" else ""
         return Result.success()
     }
 
@@ -161,11 +173,12 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             var newest = since
             context.contentResolver.query(
                 Uri.parse("content://sms/inbox"),
-                arrayOf("address", "body", "date"),
+                arrayOf("_id", "address", "body", "date"),
                 "date > ?",
                 arrayOf(since.toString()),
                 "date ASC",
             )?.use { c ->
+                val id = c.getColumnIndexOrThrow("_id")
                 val a = c.getColumnIndexOrThrow("address")
                 val b = c.getColumnIndexOrThrow("body")
                 val d = c.getColumnIndexOrThrow("date")
@@ -173,10 +186,34 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     val date = c.getLong(d)
                     if (date > newest) newest = date
                     val address = c.getString(a) ?: continue
-                    if (address.equals(sender, ignoreCase = true)) out.add(QueuedSms(address, c.getString(b) ?: "", date))
+                    // Only the chosen M-Money sender; every other SMS is never read.
+                    if (address.equals(sender, ignoreCase = true)) {
+                        out.add(QueuedSms(address, c.getString(b) ?: "", date, c.getLong(id)))
+                    }
                 }
             }
             return out to newest
+        }
+
+        private fun toReview(sms: QueuedSms) = ReviewSms(sms.address, sms.body, sms.dateMillis, sms.smsId)
+
+        /**
+         * After new templates arrive: messages of the last 30 days (never before setup)
+         * that the old templates couldn't read get another chance. Those the new ones
+         * read are queued (the server skips any it already has); the rest go to Needs
+         * review. Messages the old templates read were handled already and stay so.
+         */
+        fun rescan(context: Context, store: ReaderStore, old: List<StoredTemplate>) {
+            val sender = store.sender ?: return
+            if (!hasSmsPermission(context)) return
+            val before = ReaderParser.ofTemplates(old)
+            val now = ReaderParser.ofTemplates(store.templates)
+            val since = maxOf(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(30), store.setupMillis)
+            val missed = readInbox(context, sender, since).first
+                .filter { before.parse(it.body) == null && ReaderParser.looksLikeIncoming(it.body) }
+            val (readable, other) = missed.partition { now.parse(it.body) != null }
+            store.addToQueue(readable)
+            store.addToReview(other.map { toReview(it) })
         }
     }
 }

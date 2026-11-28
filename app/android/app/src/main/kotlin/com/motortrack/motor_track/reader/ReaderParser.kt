@@ -44,6 +44,9 @@ class ReaderParser(regex: String, private val groups: List<String>) {
     }
 
     companion object {
+        /** Tries each template in order; the first one that fits reads the message. */
+        fun ofTemplates(templates: List<StoredTemplate>): TemplateSet = TemplateSet(templates.map { ReaderParser(it.regex, it.groups) })
+
         private val incoming = Regex("\\breceived\\b", RegexOption.IGNORE_CASE)
         private val dateTime = Regex("(\\d{4})-(\\d{2})-(\\d{2})\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?")
 
@@ -63,5 +66,15 @@ class ReaderParser(regex: String, private val groups: List<String>) {
             cal.set(Calendar.MILLISECOND, 0)
             return cal.timeInMillis
         }
+    }
+}
+
+/** Every message format a Reader knows (MTN's own wordings plus any made with Fix). */
+class TemplateSet(private val parsers: List<ReaderParser>) {
+    val isEmpty: Boolean get() = parsers.isEmpty()
+
+    fun parse(body: String): ParsedPayment? {
+        for (p in parsers) return p.parse(body) ?: continue
+        return null
     }
 }

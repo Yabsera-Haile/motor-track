@@ -87,6 +87,67 @@ class ReaderParserTest {
         assertNull(parser.parse("Your bundle balance is 1.2 GB"))
     }
 
+    // SmsTemplate.mtnAccount.regexSource; reader_formats_test.dart pins the same string.
+    private val accountRegex =
+        "^\\s*\\s*You\\s*have\\s*received\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*RWF\\s*from\\s*(.+?)\\s*on\\s*your\\s*mobile\\s*money\\s*account\\s*at\\s*" +
+            "(\\d{4}-\\d{2}-\\d{2}\\s+\\d{1,2}:\\d{2}(?::\\d{2})?)\\s*(?:.*?)\\s*balance:\\s*(?:.*?)\\s*RWF\\.\\s*Financial\\s*Transaction\\s*Id:\\s*" +
+            "([A-Za-z0-9](?:[A-Za-z0-9./-]*[A-Za-z0-9])?)\\s*\\.\\s*"
+
+    // The built-ins as a Reader phone stores them since 0.8.0, in order.
+    private val builtIns = ReaderParser.ofTemplates(
+        listOf(
+            StoredTemplate(mtnRegex, listOf("amount", "name", "phone", "datetime", "txid")),
+            StoredTemplate(accountRegex, listOf("amount", "name", "datetime", "txid")),
+        ),
+    )
+
+    // Three anonymised messages from November 2026 (reader_formats_test.dart uses the same).
+    private val accountWording =
+        "You have received 6000 RWF from XXX NSENGIYUMVA on your mobile money account at 2026-11-27 20:27:03. " +
+            "Message from Sender:XXX NSENGIYUMVA,AcctId:XXXXXX318,FSP:Airtel. Your new balance:7029 RWF. " +
+            "Financial Transaction Id: 48907312265."
+    private val mtnWording =
+        "You have received 6000 RWF from Jean HABIMANA (*********247) at 2026-11-27 20:38:48 . Balance:13029 RWF. " +
+            "FT Id: 48907645193."
+    private val airtelWording =
+        "You have received 6000 RWF from Patrick UWIMANA (*********762) at 2026-11-25 21:45:39. Message from sender: " +
+            "Sender:Patrick UWIMANA,AcctId:738164502,FSPId:073,FSP:Airtel. Balance:10369 RWF. FT Id: 48861479027."
+
+    @Test
+    fun theSingleTemplateMissedTheAccountWording() {
+        assertNull(parser.parse(accountWording))
+        assertEquals("48907645193", parser.parse(mtnWording)!!.txId)
+        assertEquals("48861479027", parser.parse(airtelWording)!!.txId)
+    }
+
+    @Test
+    fun theBuiltInsReadAllThreeWordings() {
+        val a = builtIns.parse(accountWording)!!
+        assertEquals(6000, a.amount)
+        assertEquals("XXX NSENGIYUMVA", a.name)
+        assertNull(a.phone)
+        assertEquals("48907312265", a.txId)
+        // 20:27:03 in Kigali is 18:27:03 UTC on 27 Nov 2026.
+        assertEquals(1795804023000L, a.paidAtMillis)
+
+        val b = builtIns.parse(mtnWording)!!
+        assertEquals("Jean HABIMANA", b.name)
+        assertEquals("*********247", b.phone)
+        assertEquals("48907645193", b.txId)
+
+        val c = builtIns.parse(airtelWording)!!
+        assertEquals("Patrick UWIMANA", c.name)
+        assertEquals("*********762", c.phone)
+        assertEquals("48861479027", c.txId)
+    }
+
+    @Test
+    fun theBuiltInsStillIgnoreOtherMessages() {
+        assertNull(builtIns.parse("You have transferred 5000 RWF to Grace (*********777) at 2026-11-03 10:00:00. Fee: 100 RWF."))
+        assertNull(builtIns.parse("Your bundle balance is 1.2 GB"))
+        assertTrue(ReaderParser.ofTemplates(emptyList()).isEmpty)
+    }
+
     @Test
     fun spotsIncomingMoneyAndNormalizesNames() {
         assertTrue(ReaderParser.looksLikeIncoming("Y'ello! You have received 6000 RWF from ..."))

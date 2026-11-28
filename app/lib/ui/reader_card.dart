@@ -6,6 +6,7 @@ import '../data/repo.dart';
 import '../reader/reader_service.dart';
 import '../theme.dart';
 import 'reader_setup_screen.dart';
+import 'review_screen.dart';
 
 /// Settings → Reader: this phone's Reader, and every Reader on the team.
 class ReaderCard extends StatefulWidget {
@@ -72,6 +73,11 @@ class _ReaderCardState extends State<ReaderCard> {
     if (mounted) setState(() => _busy = false);
   }
 
+  Future<void> _openReview() async {
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => ReviewScreen(repo: repo)));
+    await _refresh();
+  }
+
   static String ago(DateTime? t) {
     if (t == null) return 'never';
     final m = DateTime.now().difference(t).inMinutes;
@@ -112,7 +118,7 @@ class _ReaderCardState extends State<ReaderCard> {
                       ),
                       subtitle: d.unreadableCount > 0
                           ? Text(
-                              '${d.unreadableCount} M-Money message${d.unreadableCount == 1 ? '' : 's'} couldn\'t be read',
+                              '${d.unreadableCount} M-Money message${d.unreadableCount == 1 ? '' : 's'} to review on that phone',
                               style: const TextStyle(color: Palette.warn),
                             )
                           : null,
@@ -203,10 +209,11 @@ class _ReaderCardState extends State<ReaderCard> {
           if (s.unreadable > 0) ...[
             const Divider(),
             _Row(
-              'Couldn\'t read',
+              'Needs review',
               '${s.unreadable} message${s.unreadable == 1 ? '' : 's'}',
-              note: 'If M-Money changed its wording, set the Reader up again.',
+              note: 'Money received that the Reader couldn\'t read. Check each one and save it.',
               warn: true,
+              action: ('Open', _openReview),
             ),
           ],
           if (!s.hasSmsPermission) ...[

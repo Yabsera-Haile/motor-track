@@ -50,7 +50,7 @@ abstract final class ReaderService {
     required String publishableKey,
     required String readerKey,
     required String sender,
-    required SmsTemplate template,
+    required TemplateSet templates,
     required Iterable<String> usernames,
     required DateTime checkpoint,
   }) => _channel.invokeMethod<void>('configure', {
@@ -58,8 +58,7 @@ abstract final class ReaderService {
     'publishableKey': publishableKey,
     'readerKey': readerKey,
     'sender': sender,
-    'regex': template.regexSource,
-    'groups': template.groups,
+    'templates': _templateArgs(templates.templates),
     'usernames': usernames.toList(),
     'checkpointMillis': checkpoint.millisecondsSinceEpoch,
   });
@@ -67,15 +66,29 @@ abstract final class ReaderService {
   static Future<void> updateUsernames(Iterable<String> usernames) =>
       _channel.invokeMethod<void>('updateUsernames', {'usernames': usernames.toList()});
 
-  /// Switches this phone's Reader to [to], only if its saved pattern is exactly
-  /// [fromRegex] (a template set up by hand is left alone). True if it switched.
-  static Future<bool> upgradeTemplate({required String fromRegex, required SmsTemplate to}) async =>
-      await _channel.invokeMethod<bool>('upgradePattern', {
-        'fromRegex': fromRegex,
-        'regex': to.regexSource,
-        'groups': to.groups,
+  /// Gives this phone's Reader every built-in format it lacks and drops the
+  /// retired ones; formats made with Fix stay. Recent messages the old set
+  /// couldn't read are looked at again. True if anything changed.
+  static Future<bool> ensureTemplates() async =>
+      await _channel.invokeMethod<bool>('ensureTemplates', {
+        'retired': SmsTemplate.retiredRegexes,
+        'templates': _templateArgs(SmsTemplate.builtIns),
       }) ??
       false;
+
+  /// Money-received SMS that no template could read, newest first. They stay on this phone.
+  static Future<List<ReviewSms>> reviewItems() async {
+    final rows = await _channel.invokeListMethod<Map<Object?, Object?>>('reviewItems') ?? const [];
+    return rows.map(ReviewSms.fromMap).toList();
+  }
+
+  /// Takes a message off Needs review; [txId] (when it was typed in) is never uploaded again.
+  static Future<void> resolveReview(String id, {String? txId}) =>
+      _channel.invokeMethod<void>('resolveReview', {'id': id, 'txId': txId});
+
+  static List<Map<String, Object>> _templateArgs(List<SmsTemplate> templates) => [
+    for (final t in templates) {'regex': t.regexSource, 'groups': t.groups},
+  ];
 
   static Future<void> disable() => _channel.invokeMethod<void>('disable');
 
@@ -111,6 +124,30 @@ class InboxSms {
   factory InboxSms.fromMap(Map<Object?, Object?> m) => InboxSms(
     body: m['body'] as String? ?? '',
     date: DateTime.fromMillisecondsSinceEpoch(m['date'] as int, isUtc: true),
+  );
+}
+
+/// A money-received SMS the Reader couldn't read, waiting for a person.
+class ReviewSms {
+  const ReviewSms({required this.id, required this.smsId, required this.address, required this.body, required this.date});
+
+  /// Stable id on this phone ("sms:" and the inbox id, or a hash for a message not yet in the inbox).
+  final String id;
+
+  /// The SMS's id in the phone's inbox, when known.
+  final int? smsId;
+  final String address;
+  final String body;
+
+  /// When the phone received it (UTC).
+  final DateTime date;
+
+  factory ReviewSms.fromMap(Map<Object?, Object?> m) => ReviewSms(
+    id: m['id'] as String,
+    smsId: (m['smsId'] as num?)?.toInt(),
+    address: m['address'] as String? ?? '',
+    body: m['body'] as String? ?? '',
+    date: DateTime.fromMillisecondsSinceEpoch((m['date'] as num).toInt(), isUtc: true),
   );
 }
 
@@ -169,7 +206,7 @@ class CatchUpItem {
 
 /// Payments from registered drivers in [messages] since [since], oldest first.
 /// Messages from anyone else are left out (and never uploaded).
-List<CatchUpItem> findCatchUp(List<InboxSms> messages, SmsTemplate template, List<Vehicle> vehicles, DateTime since) {
+List<CatchUpItem> findCatchUp(List<InboxSms> messages, TemplateSet templates, List<Vehicle> vehicles, DateTime since) {
   String norm(String s) => s.trim().replaceAll(RegExp(r'\s+'), ' ').toUpperCase();
   final byName = <String, List<Vehicle>>{};
   for (final v in vehicles) {
@@ -181,7 +218,7 @@ List<CatchUpItem> findCatchUp(List<InboxSms> messages, SmsTemplate template, Lis
   final out = <CatchUpItem>[];
   for (final m in messages) {
     if (m.date.isBefore(since)) continue;
-    final p = template.parse(m.body);
+    final p = templates.parse(m.body);
     if (p == null || !seen.add(p.txId)) continue;
     final matches = byName[norm(p.name)];
     if (matches == null) continue;

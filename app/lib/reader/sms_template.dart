@@ -20,6 +20,20 @@ class SmsTemplate {
     'You have received {amount} RWF from {name} ({phone}) at {datetime}{skip}Balance:{skip} RWF. FT Id: {txid}.',
   );
 
+  /// MTN's second wording (seen November 2026, money from Airtel): no phone
+  /// after the name, "Your new balance" and "Financial Transaction Id".
+  static final mtnAccount = SmsTemplate(
+    'You have received {amount} RWF from {name} on your mobile money account at {datetime}{skip}'
+    'balance:{skip} RWF. Financial Transaction Id: {txid}.',
+  );
+
+  /// The formats every Reader knows, tried in this order. A Reader phone gets
+  /// any it lacks when the app opens (see [retiredRegexes]).
+  static final builtIns = [mtnDefault, mtnAccount];
+
+  /// Built-in patterns of earlier versions, dropped from Reader phones that still have them.
+  static const retiredRegexes = [mtnBeforeRegex];
+
   /// The pattern Readers set up before 0.6.2 saved on the phone (the built-in
   /// wording then, which only read money sent from MTN). Phones still on it are
   /// switched to [mtnDefault] when the app opens. Kept as the exact text the
@@ -160,6 +174,31 @@ class SmsTemplate {
     final m = RegExp(r'(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?').firstMatch(s)!;
     int g(int i) => int.parse(m.group(i) ?? '0');
     return DateTime.utc(g(1), g(2), g(3), g(4), g(5), g(6)).subtract(const Duration(hours: 2));
+  }
+}
+
+/// Every format a Reader tries, in order: the built-in ones, then any made with Fix.
+class TemplateSet {
+  TemplateSet(Iterable<SmsTemplate> templates) : templates = List.unmodifiable(_distinct(templates));
+
+  /// The built-ins plus [custom] (a format made with Fix), if it isn't one of them.
+  factory TemplateSet.withBuiltIns([SmsTemplate? custom]) => TemplateSet([...SmsTemplate.builtIns, ?custom]);
+
+  final List<SmsTemplate> templates;
+
+  /// The first template that reads [body], or null.
+  SmsTemplate? match(String body) => templates.where((t) => t.parse(body) != null).firstOrNull;
+
+  ParsedPayment? parse(String body) {
+    for (final t in templates) {
+      if (t.parse(body) case final p?) return p;
+    }
+    return null;
+  }
+
+  static List<SmsTemplate> _distinct(Iterable<SmsTemplate> all) {
+    final seen = <String>{};
+    return [for (final t in all) if (seen.add(t.regexSource)) t];
   }
 }
 
