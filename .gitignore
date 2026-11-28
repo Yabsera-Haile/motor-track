@@ -9,3 +9,6 @@ node_modules/
 
 # Built APKs to hand out
 dist/
+
+# Firebase app config, wherever it is put (the build reads app/android/app/google-services.json)
+google-services.json
