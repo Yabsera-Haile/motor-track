@@ -1,0 +1,41 @@
+# Runs the pgTAP database tests (supabase/tests/database) on a throwaway local
+# Supabase, the same way as on a laptop. Needs no secrets: nothing here touches
+# the live project.
+name: Database tests
+
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/**', '.github/workflows/db-tests.yml']
+  pull_request:
+    paths: ['supabase/**', '.github/workflows/db-tests.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pgtap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Same services as the README's local setup; migrations and seed.sql are applied on start.
+      - name: Start local Supabase
+        run: npx --yes supabase@3.0.0 start -x studio,imgproxy,storage-api,logflare,vector,mailpit,supavisor,postgres-meta,edge-runtime
+
+      - name: Run the database tests
+        run: npx --yes supabase@3.0.0 test db
+
+      - name: Stop
+        if: always()
+        run: npx --yes supabase@3.0.0 stop --no-backup

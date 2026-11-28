@@ -1,0 +1,44 @@
+# Runs the Dart tests and the analyzer with the Flutter version pinned in
+# .fvmrc, so CI builds with the same SDK as the release APKs. Needs no secrets.
+name: App tests
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.fvmrc', '.github/workflows/app-tests.yml']
+  pull_request:
+    paths: ['app/**', '.fvmrc', '.github/workflows/app-tests.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flutter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the pinned Flutter version
+        id: pin
+        working-directory: .
+        run: echo "flutter=$(jq -r .flutter .fvmrc)" >> "$GITHUB_OUTPUT"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ steps.pin.outputs.flutter }}
+          cache: true
+
+      # --enforce-lockfile: fail instead of quietly changing pubspec.lock.
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test

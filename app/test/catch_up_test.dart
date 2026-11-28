@@ -38,7 +38,7 @@ void main() {
         sms('Somebody ELSE', '*********111', '3'),
         sms('Xxx MUGABO', '*********123', '1'),
       ],
-      SmsTemplate.mtnDefault,
+      TemplateSet.withBuiltIns(),
       vehicles,
       since,
     );
@@ -48,7 +48,7 @@ void main() {
   test('a shared username is settled by the last 3 phone digits', () {
     final found = findCatchUp(
       [sms('Xxx UWIMANA', '*********999', '4'), sms('Xxx UWIMANA', '*********123', '5')],
-      SmsTemplate.mtnDefault,
+      TemplateSet.withBuiltIns(),
       vehicles,
       since,
     );
@@ -57,6 +57,6 @@ void main() {
 
   test('ignores messages older than the catch-up window', () {
     final old = InboxSms(body: sms('Xxx MUGABO', '*********123', '6').body, date: DateTime.utc(2026, 9, 1));
-    expect(findCatchUp([old], SmsTemplate.mtnDefault, vehicles, since), isEmpty);
+    expect(findCatchUp([old], TemplateSet.withBuiltIns(), vehicles, since), isEmpty);
   });
 }

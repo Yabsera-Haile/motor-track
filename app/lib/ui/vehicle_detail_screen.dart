@@ -87,13 +87,85 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
     await _savePaymentDay(p, dateOnly(day));
   }
 
+  /// "Count for arrears…": all arrears first (oldest first), or one arrears day the team picks.
+  Future<void> _pickArrears(PaymentRow p, VehicleHistory h) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final days = arrearsDays(
+      p,
+      [...h.open, ...h.dues.values],
+      paidAtKigali: toKigali(p.paidAt),
+      grace: repo.settings.grace,
+    );
+    if (days.isEmpty) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('No day was in arrears when this payment was sent. Use Count for a day… instead.'),
+        ),
+      );
+      return;
+    }
+    final choice = await showModalBottomSheet<Object>(
+      context: context,
+      useSafeArea: true,
+      backgroundColor: Palette.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Text(
+                'Count this ${rwf(p.amount)} RWF for arrears',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                'Whatever is left after it goes to the other days as usual.',
+                style: TextStyle(fontSize: 13, color: Palette.ink2),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.history),
+              title: const Text('All arrears, oldest first'),
+              subtitle: Text('From ${shortDate(days.first)}, then today, then credit'),
+              selected: p.forArrears && p.forDate == null,
+              onTap: () => Navigator.pop(context, 'oldest'),
+            ),
+            const Divider(),
+            for (final d in days.reversed)
+              ListTile(
+                leading: const Icon(Icons.event_busy_outlined),
+                title: Text(longDate(d)),
+                selected: p.forDate == d,
+                onTap: () => Navigator.pop(context, d),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice is DateTime) return _savePaymentDay(p, choice);
+    try {
+      await repo.setPaymentForArrears(p.id);
+      messenger.showSnackBar(const SnackBar(content: Text('Pays all arrears first, oldest first.')));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text("Couldn't save. Check your connection and try again.")));
+    }
+  }
+
   Future<void> _savePaymentDay(PaymentRow p, DateTime? day) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await repo.setPaymentDay(p.id, day);
       messenger.showSnackBar(
         SnackBar(
-          content: Text(day == null ? 'The payment is placed automatically again.' : 'Counts for ${shortDate(day)} first.'),
+          content: Text(
+            day == null ? 'The payment is placed automatically again.' : 'Counts for ${shortDate(day)} first.',
+          ),
         ),
       );
     } catch (_) {
@@ -193,6 +265,7 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
                         repo: repo,
                         onRemove: _removePayment,
                         onPickDay: (p) => _pickPaymentDay(p, v),
+                        onForArrears: (p) => _pickArrears(p, h),
                         onAutomatic: (p) => _savePaymentDay(p, null),
                       ),
                     ],
@@ -586,12 +659,14 @@ class _PaymentsCard extends StatelessWidget {
     required this.repo,
     required this.onRemove,
     required this.onPickDay,
+    required this.onForArrears,
     required this.onAutomatic,
   });
   final List<PaymentRow> payments;
   final Repo repo;
   final ValueChanged<PaymentRow> onRemove;
   final ValueChanged<PaymentRow> onPickDay;
+  final ValueChanged<PaymentRow> onForArrears;
   final ValueChanged<PaymentRow> onAutomatic;
 
   @override
@@ -614,6 +689,7 @@ class _PaymentsCard extends StatelessWidget {
               repo: repo,
               onRemove: () => onRemove(p),
               onPickDay: () => onPickDay(p),
+              onForArrears: () => onForArrears(p),
               onAutomatic: () => onAutomatic(p),
             ),
           ],
@@ -629,12 +705,14 @@ class _PaymentRowTile extends StatelessWidget {
     required this.repo,
     required this.onRemove,
     required this.onPickDay,
+    required this.onForArrears,
     required this.onAutomatic,
   });
   final PaymentRow payment;
   final Repo repo;
   final VoidCallback onRemove;
   final VoidCallback onPickDay;
+  final VoidCallback onForArrears;
   final VoidCallback onAutomatic;
 
   @override
@@ -678,11 +756,13 @@ class _PaymentRowTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(p.coverText, style: const TextStyle(fontSize: 13, color: Palette.ink2)),
-                if (p.forDate != null)
+                if (p.placedByTeam)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                      'Counts for ${shortDate(p.forDate!)} first (picked by the team)',
+                      p.forDate != null
+                          ? 'Counts for ${shortDate(p.forDate!)} first (picked by the team)'
+                          : 'Pays arrears first, oldest first (picked by the team)',
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Palette.ink),
                     ),
                   ),
@@ -708,12 +788,14 @@ class _PaymentRowTile extends StatelessWidget {
             icon: const Icon(Icons.more_vert, size: 20, color: Palette.ink2),
             onSelected: (action) => switch (action) {
               'day' => onPickDay(),
+              'arrears' => onForArrears(),
               'auto' => onAutomatic(),
               _ => onRemove(),
             },
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'day', child: Text('Count for a day…')),
-              if (p.forDate != null) const PopupMenuItem(value: 'auto', child: Text('Place automatically')),
+              const PopupMenuItem(value: 'arrears', child: Text('Count for arrears…')),
+              if (p.placedByTeam) const PopupMenuItem(value: 'auto', child: Text('Place automatically')),
               const PopupMenuItem(
                 value: 'remove',
                 child: Text('Remove payment', style: TextStyle(color: Palette.bad)),

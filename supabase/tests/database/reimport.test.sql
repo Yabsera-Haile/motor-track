@@ -45,7 +45,8 @@ update public.vehicles set start_date = '2026-11-01' where id = '00000000-0000-0
 select is(public.ingest_momo_payment(6000, '2026-11-01 18:00+02', 'Xxx HABIMANA', '*********111', 'FT-1'),
   jsonb_build_object('status', 'inserted', 'moved', true,
                      'payment_id', (select id from public.payments where tx_id = 'FT-1'),
-                     'vehicle_id', '00000000-0000-0000-0000-0000000000a2'::uuid, 'plate', 'RA 100 A'),
+                     'vehicle_id', '00000000-0000-0000-0000-0000000000a2'::uuid, 'plate', 'RA 100 A',
+                     'possible_duplicate', null),
   'importing it again moves it from the deleted vehicle');
 select is(public.ingest_momo_payment(6000, '2026-11-02 18:00+02', 'Xxx HABIMANA', '*********111', 'FT-2') ->> 'status',
   'inserted', 'so does the second one');

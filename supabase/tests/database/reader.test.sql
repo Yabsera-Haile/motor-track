@@ -37,6 +37,8 @@ select is(public.reader_ingest((select reader_key from k), 4000, '2026-11-04 08:
 
 select is(public.reader_sync((select reader_key from k), 2) -> 'usernames', '["Xxx MUGABO"]'::jsonb,
   'sync returns the usernames to look for');
+select is(public.reader_sync((select reader_key from k), 2) -> 'rates', '[6000]'::jsonb,
+  'and the bikes'' rates, for "looks like a driver''s payment"');
 select is((select count(*)::int from public.payments), 0, 'anon still sees no payments directly');
 reset role;
 

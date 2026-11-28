@@ -43,12 +43,15 @@ class ReaderChannel(private val activity: Activity) : MethodChannel.MethodCallHa
                     s.url = call.argument("url")
                     s.publishableKey = call.argument("publishableKey")
                     s.readerKey = call.argument("readerKey")
-                    s.sender = call.argument("sender")
-                    s.regex = call.argument("regex")
-                    s.groups = call.argument<List<String>>("groups") ?: emptyList()
+                    val sender = call.argument<String>("sender")!!
+                    s.sender = sender
+                    s.templates = templatesArg(call)
                     s.usernames = (call.argument<List<String>>("usernames") ?: emptyList()).map(ReaderParser::normName).toSet()
+                    s.rates = ratesArg(call)
                     s.checkpointMillis = call.argument<Number>("checkpointMillis")?.toLong() ?: System.currentTimeMillis()
-                    s.unreadable = 0
+                    s.setupMillis = s.checkpointMillis
+                    // Needs review only ever holds messages from the M-Money sender.
+                    s.setReview(s.review().filter { it.address.equals(sender, ignoreCase = true) })
                     s.lastError = null
                     s.enabled = true
                     ReaderWorker.schedulePeriodic(activity)
@@ -57,18 +60,72 @@ class ReaderChannel(private val activity: Activity) : MethodChannel.MethodCallHa
                 }
                 "updateUsernames" -> {
                     store.usernames = (call.argument<List<String>>("usernames") ?: emptyList()).map(ReaderParser::normName).toSet()
+                    if (call.hasArgument("rates")) store.rates = ratesArg(call)
                     result.success(true)
                 }
-                "upgradePattern" -> {
-                    // Only a Reader still on the old built-in pattern; one set up by hand keeps its own.
+                "ensureTemplates" -> {
+                    // Adds the app's built-in formats this phone lacks and drops retired
+                    // ones; formats made with Fix stay. Then looks again at recent
+                    // messages the old set couldn't read.
                     val s = store
-                    val upgrade = s.regex != null && s.regex == call.argument<String>("fromRegex")
-                    if (upgrade) {
-                        s.regex = call.argument("regex")
-                        s.groups = call.argument<List<String>>("groups") ?: emptyList()
-                        s.unreadable = 0
+                    val old = s.templates
+                    if (!s.enabled || old.isEmpty()) return result.success(false)
+                    val retired = call.argument<List<String>>("retired")?.toSet() ?: emptySet()
+                    val builtIns = templatesArg(call)
+                    val kept = old.filter { it.regex !in retired }
+                    val next = kept + builtIns.filter { b -> kept.none { it.regex == b.regex } }
+                    val changed = next != old
+                    if (changed) {
+                        s.templates = next
+                        ReaderWorker.rescan(activity, s, old)
+                        ReaderWorker.runNow(activity)
                     }
-                    result.success(upgrade)
+                    result.success(changed)
+                }
+                "reviewItems" -> {
+                    // What this phone's own formats read is sent along, so the form needs no guessing.
+                    val parser = ReaderParser.ofTemplates(store.templates)
+                    result.success(
+                        store.review().sortedByDescending { it.dateMillis }.map {
+                            val p = parser.parse(it.body)
+                            mapOf(
+                                "id" to it.id, "smsId" to it.smsId, "address" to it.address, "body" to it.body,
+                                "date" to it.dateMillis, "reason" to it.reason,
+                                "parsed" to p?.let { q ->
+                                    mapOf(
+                                        "amount" to q.amount, "name" to q.name, "phone" to q.phone,
+                                        "txId" to q.txId, "paidAtMillis" to q.paidAtMillis,
+                                    )
+                                },
+                            )
+                        },
+                    )
+                }
+                "ignoreName" -> {
+                    // "Not a driver": that name's payments are skipped from now on.
+                    val s = store
+                    val name = ReaderParser.normName(call.argument<String>("name") ?: "")
+                    if (name.isNotEmpty()) s.ignoredNames = s.ignoredNames + name
+                    val ids = call.argument<List<String>>("ids")?.toSet() ?: emptySet()
+                    val before = s.review()
+                    s.setReview(before.filter { it.id !in ids })
+                    s.skippedTotal = s.skippedTotal + (before.size - s.review().size)
+                    result.success(true)
+                }
+                "unignoreName" -> {
+                    val s = store
+                    s.ignoredNames = s.ignoredNames - ReaderParser.normName(call.argument<String>("name") ?: "")
+                    result.success(true)
+                }
+                "resolveReview" -> {
+                    // Typed in or not a payment: off the list, and its FT Id is never uploaded again.
+                    val s = store
+                    val removed = s.removeFromReview(call.argument<String>("id")!!)
+                    call.argument<String>("txId")?.takeIf { it.isNotBlank() }?.let { tx ->
+                        val recent = s.recent
+                        if (tx.trim() !in recent) s.recent = recent + tx.trim()
+                    }
+                    result.success(removed)
                 }
                 "disable" -> {
                     ReaderWorker.cancel(activity)
@@ -91,6 +148,8 @@ class ReaderChannel(private val activity: Activity) : MethodChannel.MethodCallHa
                             "unreadable" to s.unreadable,
                             "queued" to s.queue().size,
                             "uploadedTotal" to s.uploadedTotal,
+                            "skippedTotal" to s.skippedTotal,
+                            "ignoredNames" to s.ignoredNames.sorted(),
                             "hasSmsPermission" to ReaderWorker.hasSmsPermission(activity),
                             "ignoringBatteryOptimizations" to ignoringBattery(),
                         ),
@@ -120,6 +179,16 @@ class ReaderChannel(private val activity: Activity) : MethodChannel.MethodCallHa
             result.error("reader", e.message, null)
         }
     }
+
+    /** The "templates" argument: [{regex, groups}, ...] in the order to try them. */
+    private fun templatesArg(call: MethodCall): List<StoredTemplate> =
+        (call.argument<List<Map<String, Any?>>>("templates") ?: emptyList()).map {
+            @Suppress("UNCHECKED_CAST")
+            StoredTemplate(it["regex"] as String, (it["groups"] as? List<String>) ?: emptyList())
+        }
+
+    private fun ratesArg(call: MethodCall): Set<Int> =
+        (call.argument<List<Number>>("rates") ?: emptyList()).map { it.toInt() }.filter { it > 0 }.toSet()
 
     private fun ask(code: Int, permissions: Array<String>, result: MethodChannel.Result) {
         pending.remove(code)?.success(false)

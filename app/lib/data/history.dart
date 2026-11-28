@@ -66,6 +66,7 @@ class PaymentRow {
     this.recordedById,
     this.note,
     this.forDate,
+    this.forArrears = false,
   });
 
   final String id;
@@ -80,6 +81,13 @@ class PaymentRow {
 
   /// The day the team picked for this payment; null when it is placed automatically.
   final DateTime? forDate;
+
+  /// "Count for arrears": every day that was arrears when it was sent comes first, oldest first.
+  /// Ignored when [forDate] is set.
+  final bool forArrears;
+
+  /// Placed by a choice of the team, not automatically.
+  bool get placedByTeam => forDate != null || forArrears;
 
   int get credit => amount - covers.fold(0, (t, c) => t + c.$2);
 
@@ -100,6 +108,7 @@ class PaymentRow {
       recordedById: r['recorded_by_member_id'] as String?,
       note: r['note'] as String?,
       forDate: r['for_date'] == null ? null : parseDate(r['for_date'] as String),
+      forArrears: r['for_arrears'] as bool? ?? false,
     );
   }
 
@@ -233,12 +242,17 @@ PaymentPreview previewPayment(
   required DateTime paidAt,
   Duration grace = const Duration(hours: 7),
   DateTime? forDate,
+  bool forArrears = false,
 }) {
   final at = DateTime.utc(paidAt.year, paidAt.month, paidAt.day, paidAt.hour, paidAt.minute);
   final day = DateTime(paidAt.year, paidAt.month, paidAt.day);
+  DateTime cutoffOf(DueRow d) => DateTime.utc(d.dueDate.year, d.dueDate.month, d.dueDate.day + 1).add(grace);
+  // "Count for arrears": every day whose Day missed time had passed comes first (oldest first, see below).
+  final arrearsFirst = forArrears && forDate == null;
   int rank(DueRow d) {
-    final cutoff = DateTime.utc(d.dueDate.year, d.dueDate.month, d.dueDate.day + 1).add(grace);
+    final cutoff = cutoffOf(d);
     if (forDate != null && d.covers(forDate)) return 0;
+    if (arrearsFirst && d.dueDate.isBefore(day) && !at.isBefore(cutoff)) return 0;
     if (d.dueDate.isBefore(day) && at.isBefore(cutoff)) return 1;
     if (d.covers(day)) return 2;
     if (d.dueDate.isBefore(day)) return 3;
@@ -249,7 +263,7 @@ PaymentPreview previewPayment(
     ..sort((a, b) {
       final ra = rank(a), rb = rank(b);
       if (ra != rb) return ra.compareTo(rb);
-      // Missed days newest first; everything else soonest first.
+      // Missed days newest first; everything else (arrears first included) soonest first.
       return ra == 3 ? b.dueDate.compareTo(a.dueDate) : a.dueDate.compareTo(b.dueDate);
     });
   var left = amount;
@@ -261,4 +275,33 @@ PaymentPreview previewPayment(
     left -= pay;
   }
   return PaymentPreview(lines, left);
+}
+
+/// The days that were already arrears when [p] was sent (their Day missed time
+/// had passed) and that it can still go to: unpaid ones, and those it pays now.
+/// Oldest first. [paidAtKigali] is the payment's Kigali wall-clock time.
+List<DateTime> arrearsDays(
+  PaymentRow p,
+  Iterable<DueRow> dues, {
+  required DateTime paidAtKigali,
+  required Duration grace,
+}) {
+  final at = DateTime.utc(
+    paidAtKigali.year,
+    paidAtKigali.month,
+    paidAtKigali.day,
+    paidAtKigali.hour,
+    paidAtKigali.minute,
+    paidAtKigali.second,
+  );
+  final sentOn = DateTime(paidAtKigali.year, paidAtKigali.month, paidAtKigali.day);
+  final paysNow = {for (final c in p.covers) c.$1};
+  final out = <DateTime>{};
+  for (final d in dues) {
+    if (d.kind != 'due' || !d.dueDate.isBefore(sentOn)) continue;
+    final cutoff = DateTime.utc(d.dueDate.year, d.dueDate.month, d.dueDate.day + 1).add(grace);
+    if (at.isBefore(cutoff)) continue;
+    if (d.remaining > 0 || paysNow.contains(d.dueDate)) out.add(d.dueDate);
+  }
+  return out.toList()..sort();
 }

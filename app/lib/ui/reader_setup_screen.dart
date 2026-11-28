@@ -111,9 +111,11 @@ class _ReaderSetupScreenState extends State<ReaderSetupScreen> with WidgetsBindi
       await _loadMessages();
     } else if (step == 3) {
       final since = DateTime.now().toUtc().subtract(const Duration(days: 30));
-      setState(() => _catchUp = findCatchUp(_messages, _template!, repo.vehicles, since));
+      setState(() => _catchUp = findCatchUp(_messages, _templates, repo.vehicles, since));
     }
   }
+
+  static bool looksLikePhoneNumber(String address) => RegExp(r'^\+?[\d\s-]{7,}$').hasMatch(address.trim());
 
   static String? _guessSender(List<SmsSender> list) {
     final money = list.where((s) => RegExp(r'm-?money|momo', caseSensitive: false).hasMatch(s.address));
@@ -122,15 +124,19 @@ class _ReaderSetupScreenState extends State<ReaderSetupScreen> with WidgetsBindi
     return incoming.isNotEmpty ? incoming.first.address : (list.isEmpty ? null : list.first.address);
   }
 
+  /// What the Reader will try: MTN's wordings, plus the sample's format if it was made with Fix.
+  TemplateSet get _templates => TemplateSet.withBuiltIns(_template);
+
   Future<void> _loadMessages() async {
     setState(() => _loadingMessages = true);
     final messages = await ReaderService.messages(_sender!, limit: 500);
     InboxSms? sample;
     SmsTemplate? template;
+    final builtIns = TemplateSet.withBuiltIns();
     for (final m in messages) {
-      if (SmsTemplate.mtnDefault.parse(m.body) != null) {
+      if (builtIns.match(m.body) case final t?) {
         sample = m;
-        template = SmsTemplate.mtnDefault;
+        template = t;
         break;
       }
     }
@@ -148,10 +154,7 @@ class _ReaderSetupScreenState extends State<ReaderSetupScreen> with WidgetsBindi
 
   void _pickSample(InboxSms m) {
     // Keep the current format if it reads this message, else try MTN's, else fix by hand.
-    final t = [
-      _template,
-      SmsTemplate.mtnDefault,
-    ].whereType<SmsTemplate>().where((t) => t.parse(m.body) != null).firstOrNull;
+    final t = TemplateSet([?_template, ...SmsTemplate.builtIns]).match(m.body);
     setState(() {
       _sample = m;
       _template = t;
@@ -216,14 +219,17 @@ class _ReaderSetupScreenState extends State<ReaderSetupScreen> with WidgetsBindi
         publishableKey: Config.supabasePublishableKey,
         readerKey: key,
         sender: _sender!,
-        template: _template!,
+        templates: _templates,
         usernames: repo.allUsernames,
+        rates: repo.allRates,
         checkpoint: DateTime.now(),
       );
-      var imported = 0;
+      var imported = 0, doubtful = 0;
       if (_import) {
         for (final item in _catchUp) {
-          if (await repo.importPayment(item) == 'inserted') imported++;
+          final res = await repo.importPayment(item);
+          if (res.inserted) imported++;
+          if (res.possibleDuplicate) doubtful++;
         }
       }
       await repo.load();
@@ -234,6 +240,7 @@ class _ReaderSetupScreenState extends State<ReaderSetupScreen> with WidgetsBindi
           content: Text(
             imported > 0
                 ? 'Reader is on. Imported $imported past payment${imported == 1 ? '' : 's'}.'
+                      '${doubtful > 0 ? ' $doubtful may already be typed in by hand: see Alerts.' : ''}'
                 : 'Reader is on. New M-Money payments will be recorded automatically.',
           ),
         ),
@@ -407,6 +414,15 @@ class _ReaderSetupScreenState extends State<ReaderSetupScreen> with WidgetsBindi
             'Pick the sender from this phone\'s SMS inbox.',
             style: TextStyle(fontSize: 15, color: Palette.ink2),
           ),
+          if (_sender != null && looksLikePhoneNumber(_sender!)) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'This looks like a person\'s phone number. M-Money messages come from a name such as "M-Money". '
+              'The Reader only reads messages from the sender you pick here, so anyone texting from this number '
+              'could add payments.',
+              style: TextStyle(fontSize: 14, color: Palette.bad, height: 1.4, fontWeight: FontWeight.w500),
+            ),
+          ],
           const SizedBox(height: 16),
           if (list.isEmpty) const Text('The inbox is empty.', style: TextStyle(color: Palette.ink2)),
           for (final s in list)

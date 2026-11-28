@@ -67,7 +67,8 @@ class _HomeScreenState extends State<HomeScreen> {
       final day = kigaliToday();
       final deadline = repo.settings.deadline;
       final states = {
-        for (final v in repo.vehicles) v.id: describeCard(v, repo.today[v.id], deadline: deadline, today: day),
+        for (final v in repo.vehicles)
+          v.id: describeCard(v, repo.today[v.id], deadline: deadline, today: day, grace: repo.settings.grace),
       };
       int count(_Filter f) => repo.vehicles.where((v) => _inFilter(f, v, states[v.id]!.kind)).length;
       final shown = repo.vehicles.where((v) => _inFilter(_filter, v, states[v.id]!.kind) && _matches(v)).toList();

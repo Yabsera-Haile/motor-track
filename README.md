@@ -2,7 +2,7 @@
 
 An internal Android app for a small motorbike rental business. Each driver pays a daily rent by MTN MoMo. Motor Track reads the M-Money SMS on the phone that receives the money, marks each driver as paid, alerts the team when someone is late or short, and reports on collections and bank deposits.
 
-**Version 0.7.0** · Android · Flutter app + free Supabase backend + Firebase push notifications
+**Version 0.8.1** · Android · Flutter app + free Supabase backend + Firebase push notifications
 
 <p>
   <img src="docs/screenshots/03-home.png" width="240" alt="Home screen: today's collection and vehicle cards">
@@ -113,7 +113,7 @@ Tap a card to open it. You see:
 - **Owes** (or **Credit** if the driver paid ahead), and since when.
 - **Record cash payment** and **Message driver** buttons.
 - A **calendar of the last 5 weeks**. Each day is coloured: green paid on time, orange paid late, red outline missed, grey rest day, outlined today. Tap a day to see what was paid for it.
-- The **payment list** further down, with MoMo or cash tags. Each payment's **⋮** menu has **Count for a day…** (make it pay a chosen day first, for example when a driver says a 03:00 payment is for today, not yesterday), **Place automatically** (undo that), and **Remove payment** for a mistake.
+- The **payment list** further down, with MoMo or cash tags. Each payment's **⋮** menu has **Count for a day…** (make it pay a chosen day first, for example when a driver says a 03:00 payment is for today, not yesterday), **Count for arrears…** (make it pay all days in arrears first, oldest first, or one arrears day you pick; the rest goes to today, then credit), **Place automatically** (undo either), and **Remove payment** for a mistake.
 - The pencil (top right) edits the vehicle.
 
 <br clear="right">
@@ -255,7 +255,7 @@ Do this once, on the phone whose MoMo number drivers pay into (Settings → **Se
 
 1. **Permissions.** Allow **Read SMS**, and allow the app to ignore **battery saver**. Phones like Tecno, Infinix and Samsung otherwise stop the app in the background.
 2. **Pick the sender:** tap `M-Money` in the list of SMS senders.
-3. **Pick a sample:** tap a recent "You have received…" message. The app finds the amount, name, phone, date and transaction ID in it. It knows MTN's wording, including money sent from an Airtel number (those add "Message from sender: … FSP:Airtel" before the balance). If something is wrong, tap **Fix** and show it the right words. Numbers and names in the rest of the message are treated as changing, so the result fits every driver's messages, not just the sample's.
+3. **Pick a sample:** tap a recent "You have received…" message. The app finds the amount, name, phone, date and transaction ID in it. It knows both of MTN's wordings: "from Name (phone) … FT Id" (also when money comes from an Airtel number, which adds "Message from sender: … FSP:Airtel" before the balance) and "from Name on your mobile money account … Financial Transaction Id". If something is wrong, tap **Fix** and show it the right words. The format you make is added to the ones the app knows, not swapped in. Numbers and names in the rest of the message are treated as changing, so the result fits every driver's messages, not just the sample's.
 4. **Almost done:** confirm the MoMo wallet is yours, choose whether to **import past payments** from registered drivers, and tap **Turn on Reader**.
 
 From then on, the Reader checks for new M-Money SMS straight away and also every 15 minutes, and uploads only payments from registered drivers. If the phone is offline, payments wait and upload later. The same SMS is never counted twice.
@@ -267,7 +267,9 @@ Also set **Android Settings → Apps → Motor Track → Battery → Unrestricte
 ### Everyday tips
 
 - Keep the MoMo phone **on, charged and online**. If it stops checking, everyone gets a "Reader offline" alert.
-- If MTN changes the wording of its SMS, run **Set up Reader** again with a new sample.
+- If MTN changes the wording of its SMS, the payments it couldn't read wait under Settings → Reader → **Needs review** on the MoMo phone. Tap **Check and save**: the app fills in what it found, you pick the bike and check each field. Nothing is saved until you do. To read the new wording by itself from then on, run **Set up Reader** again and use **Fix** on one of those messages.
+- Money from a name that is on no bike also lands in **Needs review** when it looks like rent: the amount is a whole number of a bike's rate (6,000, 12,000 …), or the surname matches a driver's MoMo name (MTN sometimes hides the first name as "XXX"). Save it with the box ticked and that name is read by itself from then on. If it isn't a driver, tap **Not a driver**: money from that name is skipped from then on (undo it at the bottom of the list). Other money from unknown names is skipped and only counted, under Settings → Reader. None of it leaves the phone.
+- Typing in a MoMo payment by hand? Add its **FT Id**: then the Reader won't count its SMS again. Without it, a MoMo payment of the same amount for the same bike within 12 hours raises a **Maybe counted twice** alert: remove one of the two payments, or tap **Both are real**.
 - Record every **bank deposit**, so "not yet deposited" stays right.
 - Open the app regularly: the free backend pauses after **7 days with no use** (it can be restored from the Supabase dashboard with no data lost).
 
@@ -347,7 +349,7 @@ This runs the app against a **local** copy of the backend with sample data, so y
 ### What you need
 
 - **Git**
-- **Flutter 3.32** (stable, with Dart 3.8): https://docs.flutter.dev/get-started/install. Run `flutter doctor` and fix what it flags.
+- **Flutter 3.41.7** (stable), pinned in [.fvmrc](.fvmrc): https://docs.flutter.dev/get-started/install, or `fvm use` if you have [FVM](https://fvm.app). Other versions may rewrite `app/android` or `pubspec.lock` on build. Run `flutter doctor` and fix what it flags. The app needs Android 7 or newer (Flutter 3.41 requires it).
 - **Android Studio**, for the Android SDK and an emulator (or an Android phone with USB debugging on)
 - **Docker Desktop**, running (the local backend runs in Docker)
 - **Node.js**, for `npx` (the Supabase CLI runs through it, nothing to install)
@@ -421,11 +423,15 @@ Database rules (needs the local backend running):
 npx supabase@3.0.0 test db
 ```
 
+GitHub runs the same tests on every pull request that changes `supabase/` (and on pushes to `main`); see [.github/workflows/db-tests.yml](.github/workflows/db-tests.yml).
+
 App logic:
 
 ```bash
 cd app && flutter test
 ```
+
+GitHub runs these and `flutter analyze` with the Flutter version in `.fvmrc` on every pull request that changes `app/`; see [.github/workflows/app-tests.yml](.github/workflows/app-tests.yml).
 
 ---
 
@@ -442,11 +448,23 @@ These files stay on the build PC and are not in git. Keep a backup of the first 
 | `app/android/app/google-services.json` | Firebase config (download again from the Firebase console if lost) |
 | `app/env/prod.json` | Supabase URL and publishable key of the live project |
 
+Build releases only with the release script, from Git Bash at the repo root:
+
 ```bash
-cd app && flutter build apk --release --split-per-abi --dart-define-from-file=env/prod.json
+tools/release.sh            # a new release
+tools/release.sh --rebuild  # the last release again, e.g. after a lost dist/ folder
 ```
 
-Hand out `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` (most phones), or `app-armeabi-v7a-release.apk` for older 32-bit phones. Raise `version:` in `pubspec.yaml` for every release, and the version shown in Settings (`settings_screen.dart`).
+Before each release, raise `version:` in `pubspec.yaml` (both parts, e.g. `0.8.0+14` → `0.8.1+15`) and the version shown in Settings (`settings_screen.dart`). Then commit, run the script, and commit the updated `tools/last-release-version-code` it leaves behind.
+
+Hand out `dist/motor-track-<version>-arm64-v8a-release.apk` (most phones), or the `armeabi-v7a` one for older 32-bit phones. `dist/motor-track-<version>.sha256` has their checksums.
+
+**Why a script.** A phone installs an update only if its *version code* is higher than the one it has. Since 0.8.0 the APKs are built with `--split-per-abi`, and Flutter then numbers them 1000 × ABI + build number: 0.8.0+14 is 1014 (armeabi-v7a) and 2014 (arm64-v8a). The same version built without `--split-per-abi` would be numbered only 15, and phones on 2014 would refuse it as a downgrade, which can't be undone without uninstalling (and so losing the Reader's setup). So the script:
+
+- always builds with `--split-per-abi`;
+- refuses to build if the arm64 version code isn't above the last release in `tools/last-release-version-code` (equal is allowed only with `--rebuild`), and records the new one afterwards;
+- refuses to build from uncommitted code, with a Flutter version other than `.fvmrc`'s, or without the files above;
+- checks every APK is signed with the team's key, has the expected version code and contains the app code, before copying it to `dist/`.
 
 Before handing an APK out, check it contains the app code: `lib/arm64-v8a/libapp.so` (about 6.5 MB) must be inside the file. An APK without it installs fine but closes as soon as it opens. That happened once after the build folder moved: Flutter's cache in `app/.dart_tool/flutter_build` still thought the code was compiled. Deleting that folder and building again fixes it.
 

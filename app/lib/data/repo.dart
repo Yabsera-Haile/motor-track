@@ -7,7 +7,6 @@ import '../format.dart';
 import '../prefs.dart';
 import '../push/push_service.dart';
 import '../reader/reader_service.dart';
-import '../reader/sms_template.dart';
 import 'history.dart';
 import 'messages.dart';
 import 'models.dart';
@@ -123,14 +122,9 @@ class Repo extends ChangeNotifier {
       loadError = null;
       // Keep this phone's Reader looking for the current usernames.
       if (ReaderService.supported && myDevice?.isReader == true) {
-        unawaited(ReaderService.updateUsernames(allUsernames).catchError((Object _) {}));
-        // Readers set up before 0.6.2 also read money sent from other networks (e.g. Airtel).
-        unawaited(
-          ReaderService.upgradeTemplate(
-            fromRegex: SmsTemplate.mtnBeforeRegex,
-            to: SmsTemplate.mtnDefault,
-          ).then<void>((_) {}).catchError((Object _) {}),
-        );
+        unawaited(ReaderService.updateUsernames(allUsernames, rates: allRates).catchError((Object _) {}));
+        // Every Reader knows MTN's current wordings, next to any it made with Fix.
+        unawaited(ReaderService.ensureTemplates().then<void>((_) {}).catchError((Object _) {}));
       }
     } catch (e) {
       loadError = 'Couldn\'t load the latest data. Pull down to try again.';
@@ -230,7 +224,7 @@ class Repo extends ChangeNotifier {
       client
           .from('payments')
           .select(
-            'id, amount, paid_at, source, tx_id, held_by_member_id, recorded_by_member_id, note, for_date, '
+            'id, amount, paid_at, source, tx_id, held_by_member_id, recorded_by_member_id, note, for_date, for_arrears, '
             'allocations(amount, dues(due_date))',
           )
           .eq('vehicle_id', vehicleId)
@@ -264,27 +258,45 @@ class Repo extends ChangeNotifier {
     required PaymentSource source,
     String? heldById,
     String? note,
+    String? txId,
   }) async {
     assert(source != PaymentSource.momo);
-    await client.from('payments').insert({
-      'vehicle_id': vehicleId,
-      'amount': amount,
-      'paid_at': paidAt.toUtc().toIso8601String(),
-      'source': source.name,
-      'held_by_member_id': heldById,
-      'note': (note ?? '').trim().isEmpty ? null : note!.trim(),
-    });
+    final tx = (txId ?? '').trim();
+    try {
+      await client.from('payments').insert({
+        'vehicle_id': vehicleId,
+        'amount': amount,
+        'paid_at': paidAt.toUtc().toIso8601String(),
+        'source': source.name,
+        'held_by_member_id': heldById,
+        'note': (note ?? '').trim().isEmpty ? null : note!.trim(),
+        // The MoMo FT Id, if this is MoMo money typed in by hand: the Reader then skips its SMS.
+        'tx_id': tx.isEmpty ? null : tx,
+      });
+    } on PostgrestException catch (e) {
+      if (e.code == '23505') throw SaveError('A payment with FT Id $tx is already recorded.');
+      rethrow;
+    }
+    await load();
+  }
+
+  /// Makes a payment count for [day] first (null: back to automatic). The
+  /// database places it again, with every later payment of that vehicle.
+  Future<void> setPaymentDay(String paymentId, DateTime? day) async {
+    await client
+        .from('payments')
+        .update({'for_date': day == null ? null : isoDate(day), 'for_arrears': false})
+        .eq('id', paymentId);
+    await load();
+  }
+
+  /// "Count for arrears": the payment pays the oldest day that was arrears when it was sent, first.
+  Future<void> setPaymentForArrears(String paymentId) async {
+    await client.from('payments').update({'for_date': null, 'for_arrears': true}).eq('id', paymentId);
     await load();
   }
 
   /// Removes a payment recorded by mistake. The days it paid become open again.
-  /// Makes a payment count for [day] first (null: back to automatic). The
-  /// database places it again, with every later payment of that vehicle.
-  Future<void> setPaymentDay(String paymentId, DateTime? day) async {
-    await client.from('payments').update({'for_date': day == null ? null : isoDate(day)}).eq('id', paymentId);
-    await load();
-  }
-
   Future<void> removePayment(String paymentId) async {
     await client.from('payments').update({'deleted_at': DateTime.now().toUtc().toIso8601String()}).eq('id', paymentId);
     await load();
@@ -364,6 +376,12 @@ class Repo extends ChangeNotifier {
 
   /// Every MoMo username of the team's vehicles: the only senders a Reader uploads.
   List<String> get allUsernames => {for (final v in vehicles) ...v.momoUsernames}.toList();
+
+  /// Every bike's rate (per day, week or month), for the Reader's "looks like a driver" check.
+  List<int> get allRates => {
+    for (final v in vehicles)
+      if (v.amount > 0) v.amount,
+  }.toList();
 
   /// Saves the message format (reusing an identical one) and returns its id.
   Future<String> saveTemplate({required String sender, required String pattern, required String sample}) async {
@@ -450,21 +468,56 @@ class Repo extends ChangeNotifier {
     me = Member(id: id, name: me!.name, momoNumber: number.trim().isEmpty ? null : number.trim());
   }
 
-  /// Uploads one payment found during setup. Returns the server's status (inserted, duplicate, ...).
-  Future<String> importPayment(CatchUpItem item) async {
-    final res =
-        await client.rpc(
-              'ingest_momo_payment',
-              params: {
-                'p_amount': item.payment.amount,
-                'p_paid_at': item.paidAt.toUtc().toIso8601String(),
-                'p_sender_name': item.payment.name,
-                'p_sender_phone': item.payment.phone,
-                'p_tx_id': item.payment.txId,
-              },
-            )
-            as Map<String, dynamic>;
-    return res['status'] as String? ?? 'unknown';
+  /// Uploads one payment found during setup.
+  Future<IngestResult> importPayment(CatchUpItem item) async => IngestResult.fromJson(
+    await client.rpc(
+          'ingest_momo_payment',
+          params: {
+            'p_amount': item.payment.amount,
+            'p_paid_at': item.paidAt.toUtc().toIso8601String(),
+            'p_sender_name': item.payment.name,
+            'p_sender_phone': item.payment.phone,
+            'p_tx_id': item.payment.txId,
+          },
+        )
+        as Map<String, dynamic>,
+  );
+
+  /// Uploads a payment someone typed in from an SMS the Reader couldn't read,
+  /// for the bike they picked. [addUsername] also saves [senderName] as one of
+  /// the bike's MoMo usernames, so its next SMS is matched by itself.
+  Future<IngestResult> ingestReviewed({
+    required String vehicleId,
+    required int amount,
+    required DateTime paidAt,
+    required String senderName,
+    String? senderPhone,
+    required String txId,
+    bool addUsername = false,
+  }) async {
+    final res = IngestResult.fromJson(
+      await client.rpc(
+            'ingest_reviewed_payment',
+            params: {
+              'p_vehicle_id': vehicleId,
+              'p_amount': amount,
+              'p_paid_at': paidAt.toUtc().toIso8601String(),
+              'p_sender_name': senderName.trim(),
+              'p_sender_phone': (senderPhone ?? '').trim().isEmpty ? null : senderPhone!.trim(),
+              'p_tx_id': txId.trim(),
+              'p_add_username': addUsername,
+            },
+          )
+          as Map<String, dynamic>,
+    );
+    await load();
+    return res;
+  }
+
+  /// "Both are real": clears a Maybe counted twice alert without removing either payment.
+  Future<void> keepBothPayments(String alertId) async {
+    await client.rpc('keep_both_payments', params: {'p_alert_id': alertId});
+    await load();
   }
 
   // ---- Alerts ----
@@ -602,6 +655,22 @@ class VehicleDraft {
 class JoinError implements Exception {
   JoinError(this.code);
   final String code;
+}
+
+/// What the server did with an uploaded MoMo payment.
+class IngestResult {
+  const IngestResult(this.status, {this.possibleDuplicate = false});
+
+  /// inserted, duplicate, unmatched, ambiguous, before_start, invalid or not_a_member.
+  final String status;
+
+  /// It was stored, but looks like a payment already typed in by hand ("Maybe counted twice").
+  final bool possibleDuplicate;
+
+  bool get inserted => status == 'inserted';
+
+  factory IngestResult.fromJson(Map<String, dynamic> j) =>
+      IngestResult(j['status'] as String? ?? 'unknown', possibleDuplicate: j['possible_duplicate'] != null);
 }
 
 class SaveError implements Exception {

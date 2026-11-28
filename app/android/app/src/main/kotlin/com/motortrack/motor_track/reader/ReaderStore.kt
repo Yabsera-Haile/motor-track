@@ -4,8 +4,36 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** An SMS waiting to be read and uploaded. */
-data class QueuedSms(val address: String, val body: String, val dateMillis: Long)
+/** An SMS waiting to be read and uploaded. [smsId] is the inbox row id, when known. */
+data class QueuedSms(val address: String, val body: String, val dateMillis: Long, val smsId: Long? = null)
+
+/** One message format the Reader understands: the pattern the app compiled and its field order. */
+data class StoredTemplate(val regex: String, val groups: List<String>)
+
+/**
+ * A message from the M-Money sender that needs a person. Either it says money was
+ * received but fits none of the templates ([UNREADABLE]; tried again on every run,
+ * so a new template picks it up by itself), or it was read but the name is on no
+ * bike while the amount or surname looks like a driver's ([UNKNOWN_NAME]). It stays
+ * on this phone until someone types it in or dismisses it.
+ */
+data class ReviewSms(
+    val address: String,
+    val body: String,
+    val dateMillis: Long,
+    val smsId: Long?,
+    val reason: String = UNREADABLE,
+) {
+    /** Stable id: the inbox row id, or a hash of the message when it came straight from the receiver. */
+    val id: String get() = smsId?.let { "sms:$it" } ?: "h:${(address + "\n" + body).hashCode()}"
+
+    fun toQueued() = QueuedSms(address, body, dateMillis, smsId)
+
+    companion object {
+        const val UNREADABLE = "unreadable"
+        const val UNKNOWN_NAME = "unknown_name"
+    }
+}
 
 /**
  * The Reader's settings and progress on this phone, shared by the app, the SMS
@@ -22,32 +50,70 @@ class ReaderStore(context: Context) {
     var publishableKey: String? by string("publishable_key")
     var readerKey: String? by string("reader_key")
     var sender: String? by string("sender")
-    var regex: String? by string("regex")
     var lastError: String? by string("last_error")
     var lastResult: String? by string("last_result")
 
-    var groups: List<String>
-        get() = prefs.getString("groups", "")!!.split(',').filter { it.isNotEmpty() }
-        set(v) = prefs.edit().putString("groups", v.joinToString(",")).apply()
+    /**
+     * The message formats to try, in order. Readers set up before 0.8.0 saved a
+     * single pattern under "regex" and "groups"; that one is read as a list of one.
+     */
+    var templates: List<StoredTemplate>
+        get() {
+            val json = prefs.getString("templates", null)
+            if (json == null) {
+                val regex = prefs.getString("regex", null) ?: return emptyList()
+                val groups = prefs.getString("groups", "")!!.split(',').filter { it.isNotEmpty() }
+                return listOf(StoredTemplate(regex, groups))
+            }
+            val arr = JSONArray(json)
+            return (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                val g = o.getJSONArray("groups")
+                StoredTemplate(o.getString("regex"), (0 until g.length()).map(g::getString))
+            }
+        }
+        set(v) {
+            val arr = JSONArray()
+            for (t in v) arr.put(JSONObject().put("regex", t.regex).put("groups", JSONArray(t.groups)))
+            prefs.edit().putString("templates", arr.toString()).remove("regex").remove("groups").apply()
+        }
 
     /** Normalized MoMo usernames of registered vehicles. Everything else is ignored. */
     var usernames: Set<String>
         get() = prefs.getString("usernames", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
         set(v) = prefs.edit().putString("usernames", v.joinToString("\n")).apply()
 
+    /** What registered bikes are charged per day, week or month: a payment of a multiple of one looks like a driver's. */
+    var rates: Set<Int>
+        get() = prefs.getString("rates", "")!!.split(',').mapNotNull { it.toIntOrNull() }.filter { it > 0 }.toSet()
+        set(v) = prefs.edit().putString("rates", v.joinToString(",")).apply()
+
+    /** Normalized names someone marked "Not a driver": never put on Needs review again. */
+    var ignoredNames: Set<String>
+        get() = prefs.getString("ignored_names", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
+        set(v) = prefs.edit().putString("ignored_names", v.joinToString("\n")).apply()
+
+    /** Readable payments from names on no bike that were left out (not like a driver's, or marked not a driver). */
+    var skippedTotal: Int
+        get() = prefs.getInt("skipped_total", 0)
+        set(v) = prefs.edit().putInt("skipped_total", v).apply()
+
     /** Inbox messages newer than this have not been looked at yet. */
     var checkpointMillis: Long
         get() = prefs.getLong("checkpoint", 0L)
         set(v) = prefs.edit().putLong("checkpoint", v).apply()
 
+    /** When this phone's Reader was set up: looking back never goes before it. 0 if unknown (before 0.8.0). */
+    var setupMillis: Long
+        get() = prefs.getLong("setup", 0L)
+        set(v) = prefs.edit().putLong("setup", v).apply()
+
     var lastRunMillis: Long
         get() = prefs.getLong("last_run", 0L)
         set(v) = prefs.edit().putLong("last_run", v).apply()
 
-    /** M-Money messages that looked like money received but didn't fit the template. */
-    var unreadable: Int
-        get() = prefs.getInt("unreadable", 0)
-        set(v) = prefs.edit().putInt("unreadable", v).apply()
+    /** The size of the Needs review list (unreadable messages and unknown names). */
+    val unreadable: Int get() = review().size
 
     var uploadedTotal: Int
         get() = prefs.getInt("uploaded_total", 0)
@@ -63,7 +129,7 @@ class ReaderStore(context: Context) {
         val arr = JSONArray(prefs.getString("queue", "[]"))
         return (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
-            QueuedSms(o.getString("address"), o.getString("body"), o.getLong("date"))
+            QueuedSms(o.getString("address"), o.getString("body"), o.getLong("date"), o.optSmsId())
         }
     }
 
@@ -71,7 +137,7 @@ class ReaderStore(context: Context) {
     fun setQueue(items: List<QueuedSms>) {
         val arr = JSONArray()
         for (s in items.takeLast(200)) {
-            arr.put(JSONObject().put("address", s.address).put("body", s.body).put("date", s.dateMillis))
+            arr.put(JSONObject().put("address", s.address).put("body", s.body).put("date", s.dateMillis).putSmsId(s.smsId))
         }
         prefs.edit().putString("queue", arr.toString()).commit()
     }
@@ -83,9 +149,61 @@ class ReaderStore(context: Context) {
         setQueue(all)
     }
 
+    @Synchronized
+    fun review(): List<ReviewSms> {
+        val arr = JSONArray(prefs.getString("review", "[]"))
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            ReviewSms(
+                o.getString("address"), o.getString("body"), o.getLong("date"), o.optSmsId(),
+                o.optString("reason").ifEmpty { ReviewSms.UNREADABLE },
+            )
+        }
+    }
+
+    @Synchronized
+    fun setReview(items: List<ReviewSms>) {
+        val arr = JSONArray()
+        for (s in items.sortedBy { it.dateMillis }.takeLast(200)) {
+            arr.put(
+                JSONObject().put("address", s.address).put("body", s.body).put("date", s.dateMillis)
+                    .put("reason", s.reason).putSmsId(s.smsId),
+            )
+        }
+        prefs.edit().putString("review", arr.toString()).commit()
+    }
+
+    /** Adds messages to Needs review once each; a copy read from the inbox brings its SMS id. */
+    @Synchronized
+    fun addToReview(items: List<ReviewSms>) {
+        val all = review().toMutableList()
+        for (s in items) {
+            val i = all.indexOfFirst { it.body == s.body && it.address == s.address }
+            when {
+                i < 0 -> all.add(s)
+                all[i].smsId == null && s.smsId != null -> all[i] = s.copy(reason = all[i].reason)
+            }
+        }
+        setReview(all)
+    }
+
+    /** Takes one message off Needs review (typed in, or not a payment). False if it wasn't there. */
+    @Synchronized
+    fun removeFromReview(id: String): Boolean {
+        val all = review()
+        val left = all.filter { it.id != id }
+        if (left.size == all.size) return false
+        setReview(left)
+        return true
+    }
+
     fun clear() {
         prefs.edit().clear().apply()
     }
+
+    private fun JSONObject.optSmsId(): Long? = if (has("sms_id")) getLong("sms_id") else null
+
+    private fun JSONObject.putSmsId(id: Long?): JSONObject = if (id == null) this else put("sms_id", id)
 
     private fun string(key: String) = object : kotlin.properties.ReadWriteProperty<Any?, String?> {
         override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): String? = prefs.getString(key, null)

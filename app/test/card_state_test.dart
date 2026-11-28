@@ -41,8 +41,13 @@ VehicleToday today({
 
 final day = DateTime(2026, 11, 3);
 
-CardState describe(Vehicle v, VehicleToday t, {int hour = 16}) =>
-    describeCard(v, t, deadline: '20:00', today: day, now: DateTime(2026, 11, 3, hour, 40));
+CardState describe(
+  Vehicle v,
+  VehicleToday t, {
+  int hour = 16,
+  int minute = 40,
+  Duration grace = const Duration(hours: 7),
+}) => describeCard(v, t, deadline: '20:00', today: day, now: DateTime(2026, 11, 3, hour, minute), grace: grace);
 
 void main() {
   test('paid today', () {
@@ -65,6 +70,52 @@ void main() {
     expect(s.tone, Tone.bad);
     expect('${s.label} · ${s.detail}', 'Not paid yet · 0 of 6,000');
     expect(s.note, 'Also owes 6,000 from Mon 2 Nov');
+  });
+
+  test('the arrears tag while today is unpaid: red at 15:00, before the 20:00 deadline', () {
+    // Mon 2 Nov became arrears at 14:00 on Tue 3; Tue itself is still open.
+    final s = describe(vehicle(), today(overdue: 6000, oldest: DateTime(2026, 11, 2)), hour: 15);
+    expect('${s.label} · ${s.detail}', 'Not paid yet · 0 of 6,000');
+    expect(s.note, 'Also owes 6,000 from Mon 2 Nov');
+    expect([s.tone, s.noteTone], [Tone.bad, Tone.bad]);
+    expect(describe(vehicle(), today(), hour: 15).tone, Tone.mute, reason: 'without arrears it stays grey until 20:00');
+  });
+
+  group('yesterday unpaid, with the Day missed time at 14:00', () {
+    const grace = Duration(hours: 14);
+    final owesYesterday = today(overdue: 6000, oldest: DateTime(2026, 11, 2));
+
+    test('between midnight and 14:00: amber, "due by 14:00 (late)"', () {
+      final s = describe(vehicle(), owesYesterday, hour: 10, minute: 0, grace: grace);
+      expect('${s.label} · ${s.detail}', 'Not paid yet · 0 of 6,000');
+      expect(s.note, 'Also owes 6,000 from Mon 2 Nov · due by 14:00 (late)');
+      expect([s.tone, s.noteTone], [Tone.warn, Tone.warn]);
+      expect(describe(vehicle(), owesYesterday, hour: 13, minute: 59, grace: grace).noteTone, Tone.warn);
+    });
+
+    test('from 14:00 it is arrears: red', () {
+      final s = describe(vehicle(), owesYesterday, hour: 14, minute: 0, grace: grace);
+      expect(s.note, 'Also owes 6,000 from Mon 2 Nov');
+      expect([s.tone, s.noteTone], [Tone.bad, Tone.bad]);
+    });
+
+    test('older arrears are red even before 14:00', () {
+      final s = describe(vehicle(), today(overdue: 12000, oldest: DateTime(2026, 11, 1)), hour: 10, grace: grace);
+      expect(s.note, 'Also owes 12,000 from Sun 1 Nov');
+      expect(s.tone, Tone.bad);
+    });
+
+    test('today part paid: the pill stays amber, the note says late', () {
+      final s = describe(
+        vehicle(),
+        today(paid: 3000, sent: 3000, overdue: 6000, oldest: DateTime(2026, 11, 2)),
+        hour: 10,
+        grace: grace,
+      );
+      expect(s.kind, CardKind.partial);
+      expect(s.note, 'Also owes 6,000 from Mon 2 Nov · due by 14:00 (late)');
+      expect(s.noteTone, Tone.warn);
+    });
   });
 
   test('not paid yet, nothing older: neutral until the deadline', () {

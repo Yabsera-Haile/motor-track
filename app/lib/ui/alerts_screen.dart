@@ -133,6 +133,7 @@ class AlertCard extends StatelessWidget {
       'unpaid_deadline' || 'missed_day' => (Icons.event_busy, Palette.bad, Palette.badBg),
       'short_deadline' => (Icons.schedule, Palette.warn, Palette.warnBg),
       'overpayment' => (Icons.north_east, Palette.warn, Palette.warnBg),
+      'possible_duplicate' => (Icons.content_copy, Palette.warn, Palette.warnBg),
       _ => (Icons.sensors_off, Palette.ink2, Palette.muteBg),
     };
     return Card(
@@ -182,7 +183,7 @@ class AlertCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(a.body, style: const TextStyle(fontSize: 14, color: Palette.ink2, height: 1.45)),
-                    if (resolved || (a.aboutDriver && vehicle != null)) ...[
+                    if (resolved || (a.aboutDriver && vehicle != null) || a.type == 'possible_duplicate') ...[
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,
@@ -207,6 +208,16 @@ class AlertCard extends StatelessWidget {
                                 minimumSize: const Size(0, 38),
                                 padding: const EdgeInsets.symmetric(horizontal: 14),
                               ),
+                            ),
+                          // Maybe counted twice: remove one payment on the bike's page, or keep both here.
+                          if (a.type == 'possible_duplicate' && !resolved)
+                            OutlinedButton(
+                              onPressed: () => repo.keepBothPayments(a.id),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 38),
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                              ),
+                              child: const Text('Both are real'),
                             ),
                         ],
                       ),

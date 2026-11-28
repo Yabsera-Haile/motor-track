@@ -44,6 +44,9 @@ class ReaderParser(regex: String, private val groups: List<String>) {
     }
 
     companion object {
+        /** Tries each template in order; the first one that fits reads the message. */
+        fun ofTemplates(templates: List<StoredTemplate>): TemplateSet = TemplateSet(templates.map { ReaderParser(it.regex, it.groups) })
+
         private val incoming = Regex("\\breceived\\b", RegexOption.IGNORE_CASE)
         private val dateTime = Regex("(\\d{4})-(\\d{2})-(\\d{2})\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?")
 
@@ -52,6 +55,21 @@ class ReaderParser(regex: String, private val groups: List<String>) {
 
         /** Same rule as the database: ignore case and repeated spaces. */
         fun normName(name: String): String = name.trim().replace(Regex("\\s+"), " ").uppercase()
+
+        /** The last word of a name, normalized ("XXX NSENGIYUMVA" -> "NSENGIYUMVA"). */
+        fun surname(name: String): String = normName(name).substringAfterLast(' ')
+
+        /**
+         * A payment from a name on no bike that is still worth a person's look: the
+         * amount is a whole number of some bike's rate, or the surname is a registered
+         * username's surname (MTN sometimes masks the first name). Anything else is
+         * most likely money that isn't rent.
+         */
+        fun looksLikeDriver(name: String, amount: Int, usernames: Set<String>, rates: Set<Int>): Boolean {
+            if (amount > 0 && rates.any { it > 0 && amount % it == 0 }) return true
+            val s = surname(name)
+            return s.length > 1 && usernames.any { surname(it) == s }
+        }
 
         /** "2026-11-02 19:57:24" in Kigali (UTC+2, no daylight saving) to epoch millis. */
         fun kigaliMillis(text: String): Long? {
@@ -63,5 +81,15 @@ class ReaderParser(regex: String, private val groups: List<String>) {
             cal.set(Calendar.MILLISECOND, 0)
             return cal.timeInMillis
         }
+    }
+}
+
+/** Every message format a Reader knows (MTN's own wordings plus any made with Fix). */
+class TemplateSet(private val parsers: List<ReaderParser>) {
+    val isEmpty: Boolean get() = parsers.isEmpty()
+
+    fun parse(body: String): ParsedPayment? {
+        for (p in parsers) return p.parse(body) ?: continue
+        return null
     }
 }

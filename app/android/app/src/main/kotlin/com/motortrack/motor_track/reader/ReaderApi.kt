@@ -9,7 +9,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-class SyncResult(val ok: Boolean, val error: String?, val usernames: List<String>)
+/** [rates] is empty when the server predates 0.8.0. */
+class SyncResult(val ok: Boolean, val error: String?, val usernames: List<String>, val rates: List<Int>)
 
 /**
  * The two database functions a Reader phone calls in the background. Uses only
@@ -21,10 +22,12 @@ class ReaderApi(private val baseUrl: String, private val publishableKey: String)
     fun sync(readerKey: String, unreadable: Int): SyncResult {
         val json = JSONObject(rpc("reader_sync", JSONObject().put("p_key", readerKey).put("p_unreadable", unreadable)))
         val names = json.optJSONArray("usernames")
+        val rates = json.optJSONArray("rates")
         return SyncResult(
             ok = json.optBoolean("ok", false),
             error = json.optString("error").ifEmpty { null },
             usernames = if (names == null) emptyList() else (0 until names.length()).map { names.getString(it) },
+            rates = if (rates == null) emptyList() else (0 until rates.length()).map { rates.optInt(it) },
         )
     }
 

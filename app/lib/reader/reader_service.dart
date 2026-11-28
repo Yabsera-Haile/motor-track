@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../data/models.dart';
+import 'fallback_parser.dart';
 import 'sms_template.dart';
 
 /// The Android side of the Reader (android/app/src/main/kotlin/.../reader).
@@ -50,32 +51,55 @@ abstract final class ReaderService {
     required String publishableKey,
     required String readerKey,
     required String sender,
-    required SmsTemplate template,
+    required TemplateSet templates,
     required Iterable<String> usernames,
+    required Iterable<int> rates,
     required DateTime checkpoint,
   }) => _channel.invokeMethod<void>('configure', {
     'url': url,
     'publishableKey': publishableKey,
     'readerKey': readerKey,
     'sender': sender,
-    'regex': template.regexSource,
-    'groups': template.groups,
+    'templates': _templateArgs(templates.templates),
     'usernames': usernames.toList(),
+    'rates': rates.toList(),
     'checkpointMillis': checkpoint.millisecondsSinceEpoch,
   });
 
-  static Future<void> updateUsernames(Iterable<String> usernames) =>
-      _channel.invokeMethod<void>('updateUsernames', {'usernames': usernames.toList()});
+  /// The names to look for, and the bikes' rates (a payment of a multiple of one from an unknown name goes to Needs review).
+  static Future<void> updateUsernames(Iterable<String> usernames, {required Iterable<int> rates}) =>
+      _channel.invokeMethod<void>('updateUsernames', {'usernames': usernames.toList(), 'rates': rates.toList()});
 
-  /// Switches this phone's Reader to [to], only if its saved pattern is exactly
-  /// [fromRegex] (a template set up by hand is left alone). True if it switched.
-  static Future<bool> upgradeTemplate({required String fromRegex, required SmsTemplate to}) async =>
-      await _channel.invokeMethod<bool>('upgradePattern', {
-        'fromRegex': fromRegex,
-        'regex': to.regexSource,
-        'groups': to.groups,
+  /// Gives this phone's Reader every built-in format it lacks and drops the
+  /// retired ones; formats made with Fix stay. Recent messages the old set
+  /// couldn't read are looked at again. True if anything changed.
+  static Future<bool> ensureTemplates() async =>
+      await _channel.invokeMethod<bool>('ensureTemplates', {
+        'retired': SmsTemplate.retiredRegexes,
+        'templates': _templateArgs(SmsTemplate.builtIns),
       }) ??
       false;
+
+  /// Money-received SMS that no template could read, newest first. They stay on this phone.
+  static Future<List<ReviewSms>> reviewItems() async {
+    final rows = await _channel.invokeListMethod<Map<Object?, Object?>>('reviewItems') ?? const [];
+    return rows.map(ReviewSms.fromMap).toList();
+  }
+
+  /// Takes a message off Needs review; [txId] (when it was typed in) is never uploaded again.
+  static Future<void> resolveReview(String id, {String? txId}) =>
+      _channel.invokeMethod<void>('resolveReview', {'id': id, 'txId': txId});
+
+  /// "Not a driver": payments from [name] are skipped from now on, and the messages [ids] leave the list.
+  static Future<void> ignoreName(String name, Iterable<String> ids) =>
+      _channel.invokeMethod<void>('ignoreName', {'name': name, 'ids': ids.toList()});
+
+  /// Undoes [ignoreName]: that name's payments come to Needs review again.
+  static Future<void> unignoreName(String name) => _channel.invokeMethod<void>('unignoreName', {'name': name});
+
+  static List<Map<String, Object>> _templateArgs(List<SmsTemplate> templates) => [
+    for (final t in templates) {'regex': t.regexSource, 'groups': t.groups},
+  ];
 
   static Future<void> disable() => _channel.invokeMethod<void>('disable');
 
@@ -114,6 +138,62 @@ class InboxSms {
   );
 }
 
+/// A money-received SMS waiting for a person: one no template could read, or one
+/// read fine whose name is on no bike but looks like a driver's ([unknownName]).
+class ReviewSms {
+  const ReviewSms({
+    required this.id,
+    required this.smsId,
+    required this.address,
+    required this.body,
+    required this.date,
+    this.unknownName = false,
+    this.parsed,
+  });
+
+  /// Stable id on this phone ("sms:" and the inbox id, or a hash for a message not yet in the inbox).
+  final String id;
+
+  /// The SMS's id in the phone's inbox, when known.
+  final int? smsId;
+  final String address;
+  final String body;
+
+  /// When the phone received it (UTC).
+  final DateTime date;
+
+  /// Read by a template, but the name is on no bike.
+  final bool unknownName;
+
+  /// What the phone's templates read, when one fits.
+  final FallbackFields? parsed;
+
+  /// The fields for the form: what a template read, else the field-by-field guess.
+  FallbackFields get fields => parsed ?? FallbackFields.parse(body);
+
+  factory ReviewSms.fromMap(Map<Object?, Object?> m) => ReviewSms(
+    id: m['id'] as String,
+    smsId: (m['smsId'] as num?)?.toInt(),
+    address: m['address'] as String? ?? '',
+    body: m['body'] as String? ?? '',
+    date: DateTime.fromMillisecondsSinceEpoch((m['date'] as num).toInt(), isUtc: true),
+    unknownName: m['reason'] == 'unknown_name',
+    parsed: switch (m['parsed']) {
+      final Map<Object?, Object?> p => FallbackFields(
+        amount: (p['amount'] as num?)?.toInt(),
+        name: p['name'] as String?,
+        phone: p['phone'] as String?,
+        txId: p['txId'] as String?,
+        paidAt: switch (p['paidAtMillis']) {
+          final num ms => DateTime.fromMillisecondsSinceEpoch(ms.toInt(), isUtc: true),
+          _ => null,
+        },
+      ),
+      _ => null,
+    },
+  );
+}
+
 class ReaderStatus {
   const ReaderStatus({
     required this.enabled,
@@ -124,6 +204,8 @@ class ReaderStatus {
     required this.unreadable,
     required this.queued,
     required this.uploadedTotal,
+    this.skippedTotal = 0,
+    this.ignoredNames = const [],
     required this.hasSmsPermission,
     required this.ignoringBatteryOptimizations,
   });
@@ -136,6 +218,12 @@ class ReaderStatus {
   final int unreadable;
   final int queued;
   final int uploadedTotal;
+
+  /// Readable payments from names on no bike that were left out (not like a driver's, or marked "Not a driver").
+  final int skippedTotal;
+
+  /// Names marked "Not a driver" on this phone.
+  final List<String> ignoredNames;
   final bool hasSmsPermission;
   final bool ignoringBatteryOptimizations;
 
@@ -150,6 +238,8 @@ class ReaderStatus {
       unreadable: m['unreadable'] as int? ?? 0,
       queued: m['queued'] as int? ?? 0,
       uploadedTotal: m['uploadedTotal'] as int? ?? 0,
+      skippedTotal: m['skippedTotal'] as int? ?? 0,
+      ignoredNames: (m['ignoredNames'] as List?)?.cast<String>() ?? const [],
       hasSmsPermission: m['hasSmsPermission'] as bool? ?? false,
       ignoringBatteryOptimizations: m['ignoringBatteryOptimizations'] as bool? ?? false,
     );
@@ -169,7 +259,7 @@ class CatchUpItem {
 
 /// Payments from registered drivers in [messages] since [since], oldest first.
 /// Messages from anyone else are left out (and never uploaded).
-List<CatchUpItem> findCatchUp(List<InboxSms> messages, SmsTemplate template, List<Vehicle> vehicles, DateTime since) {
+List<CatchUpItem> findCatchUp(List<InboxSms> messages, TemplateSet templates, List<Vehicle> vehicles, DateTime since) {
   String norm(String s) => s.trim().replaceAll(RegExp(r'\s+'), ' ').toUpperCase();
   final byName = <String, List<Vehicle>>{};
   for (final v in vehicles) {
@@ -181,7 +271,7 @@ List<CatchUpItem> findCatchUp(List<InboxSms> messages, SmsTemplate template, Lis
   final out = <CatchUpItem>[];
   for (final m in messages) {
     if (m.date.isBefore(since)) continue;
-    final p = template.parse(m.body);
+    final p = templates.parse(m.body);
     if (p == null || !seen.add(p.txId)) continue;
     final matches = byName[norm(p.name)];
     if (matches == null) continue;
