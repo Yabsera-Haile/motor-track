@@ -29,8 +29,8 @@ select pg_temp.as_member('00000000-0000-0000-0000-0000000000c1');
 select is(public.join_team('test-team-code', 'Aline') ->> 'ok', 'true', 'Aline joins');
 select pg_temp.as_member('00000000-0000-0000-0000-0000000000c2');
 select is(public.join_team('test-team-code', 'Kevin') ->> 'ok', 'true', 'Kevin joins');
-select is((select array_agg(role order by name) from public.members), array['member', 'member'],
-  'everyone joins as a member');
+select is((select array_agg(role order by name) from public.members), array['manager', 'manager'],
+  'everyone joins as a manager (since 0.9.0)');
 -- The first owner is set outside the app (SQL editor: no signed-in user).
 select set_config('request.jwt.claims', '', true);
 update public.members set role = 'owner' where name = 'Aline';

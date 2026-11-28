@@ -15,6 +15,8 @@ values ('00000000-0000-0000-0000-0000000000b1', 'Emmanuel', 'RD 482 K', '0788100
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000c1');
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c1","role":"authenticated"}';
 select is(public.join_team('test-team-code', 'Aline') ->> 'ok', 'true', 'Aline joins');
+-- Since 0.9.0 "I'm new" makes a manager; an owner promotes (here: straight in the database).
+select set_config('app.team_change', 'on', true); update public.members set role = 'member' where name = 'Aline'; select set_config('app.team_change', 'off', true);
 
 create temp table k as select public.enable_reader('M-Money') as reader_key;
 grant select on k to anon, authenticated;

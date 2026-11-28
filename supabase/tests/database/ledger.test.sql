@@ -171,6 +171,8 @@ select private.set_team_code('test-team-code');
 select is(public.join_team('wrong-code', 'Kevin') ->> 'error', 'wrong_team_code', 'wrong code is refused');
 select is(public.join_team('test-team-code', 'aline') ->> 'error', 'name_taken', 'names are unique, ignoring case');
 select is(public.join_team('test-team-code', 'Kevin') ->> 'ok', 'true', 'right code joins');
+-- Since 0.9.0 "I'm new" makes a manager; an owner promotes (here: straight in the database).
+select set_config('app.team_change', 'on', true); update public.members set role = 'member' where name = 'Kevin'; select set_config('app.team_change', 'off', true);
 select is(private.current_member_id(), (select id from public.members where name = 'Kevin'), 'this phone is now Kevin');
 select is(jsonb_array_length(public.team_members('test-team-code') -> 'members'), 3, 'team list for returning members');
 
