@@ -221,6 +221,7 @@ class _ReaderSetupScreenState extends State<ReaderSetupScreen> with WidgetsBindi
         sender: _sender!,
         templates: _templates,
         usernames: repo.allUsernames,
+        rates: repo.allRates,
         checkpoint: DateTime.now(),
       );
       var imported = 0, doubtful = 0;

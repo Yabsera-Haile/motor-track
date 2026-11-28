@@ -45,9 +45,14 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
         val api = ReaderApi(url, key)
 
-        // 0. Needs review: messages a template now reads (e.g. one just added) go to the queue.
+        // 0. Needs review: messages a template now reads (e.g. one just added), and
+        //    unknown names that are now on a bike, go to the queue.
         val review = store.review()
-        val nowReadable = review.filter { it.address.equals(sender, ignoreCase = true) && parser.parse(it.body) != null }
+        val nowReadable = review.filter {
+            if (!it.address.equals(sender, ignoreCase = true)) return@filter false
+            val p = parser.parse(it.body) ?: return@filter false
+            it.reason != ReviewSms.UNKNOWN_NAME || ReaderParser.normName(p.name) in store.usernames
+        }
         if (nowReadable.isNotEmpty()) {
             store.addToQueue(nowReadable.map(ReviewSms::toQueued))
             store.setReview(review - nowReadable.toSet())
@@ -61,6 +66,8 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 return Result.success()
             }
             store.usernames = sync.usernames.map(ReaderParser::normName).toSet()
+            // A server older than 0.8.0 sends no rates; then the app's copy stays.
+            if (sync.rates.isNotEmpty()) store.rates = sync.rates.toSet()
         } catch (e: IOException) {
             store.lastError = "Couldn't reach the server. Will try again."
             return Result.retry()
@@ -83,6 +90,9 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val recent = store.recent.toMutableList()
         var uploaded = 0
         var handled = 0
+        var skipped = 0
+        val rates = store.rates
+        val ignored = store.ignoredNames
         for ((i, sms) in queue.withIndex()) {
             // Only the M-Money sender is ever read (the queue may predate a change of sender).
             if (!sms.address.equals(sender, ignoreCase = true)) continue
@@ -94,9 +104,20 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 continue
             }
             val id = p.txId
-            if (id in recent || ReaderParser.normName(p.name) !in store.usernames) {
+            if (id in recent) {
                 handled++
-                if (id !in recent) recent.add(id)
+                continue
+            }
+            val name = ReaderParser.normName(p.name)
+            if (name !in store.usernames) {
+                // On no bike: a person looks at it if it seems like a driver's payment, else it's skipped.
+                handled++
+                if (name !in ignored && ReaderParser.looksLikeDriver(name, p.amount, store.usernames, rates)) {
+                    store.addToReview(listOf(toReview(sms, ReviewSms.UNKNOWN_NAME)))
+                } else {
+                    skipped++
+                    recent.add(id)
+                }
                 continue
             }
             try {
@@ -119,6 +140,7 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         store.setQueue(emptyList())
         store.recent = recent
         store.uploadedTotal = store.uploadedTotal + uploaded
+        if (skipped > 0) store.skippedTotal = store.skippedTotal + skipped
         store.lastRunMillis = System.currentTimeMillis()
         store.lastError = null
         val waiting = store.unreadable
@@ -195,7 +217,8 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             return out to newest
         }
 
-        private fun toReview(sms: QueuedSms) = ReviewSms(sms.address, sms.body, sms.dateMillis, sms.smsId)
+        private fun toReview(sms: QueuedSms, reason: String = ReviewSms.UNREADABLE) =
+            ReviewSms(sms.address, sms.body, sms.dateMillis, sms.smsId, reason)
 
         /**
          * After new templates arrive: messages of the last 30 days (never before setup)

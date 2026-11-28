@@ -211,9 +211,18 @@ class _ReaderCardState extends State<ReaderCard> {
             _Row(
               'Needs review',
               '${s.unreadable} message${s.unreadable == 1 ? '' : 's'}',
-              note: 'Money received that the Reader couldn\'t read. Check each one and save it.',
+              note: 'Money received that the Reader couldn\'t read, or from a name on no bike. Check each one.',
               warn: true,
               action: ('Open', _openReview),
+            ),
+          ],
+          if (s.skippedTotal > 0) ...[
+            const Divider(),
+            _Row(
+              'Skipped, not from drivers',
+              '${s.skippedTotal}',
+              note: 'Money from names on no bike that didn\'t look like rent. It never leaves this phone.',
+              action: s.ignoredNames.isEmpty ? null : ('Names', _openReview),
             ),
           ],
           if (!s.hasSmsPermission) ...[

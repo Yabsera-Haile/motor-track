@@ -160,8 +160,57 @@ void main() {
         bike('b', 'RD 202 B', '0788000318', ['Eric NSENGIYUMVA']),
       ];
       expect(guessVehicle(vehicles, 'jean  habimana', null)?.plate, 'RD 101 A');
-      expect(guessVehicle(vehicles, 'XXX NSENGIYUMVA', null), isNull, reason: 'a masked name matches no username');
       expect(guessVehicle(vehicles, 'Someone', '*********318')?.plate, 'RD 202 B');
+    });
+
+    test('a masked first name is matched by the surname, when only one bike has it', () {
+      final vehicles = [
+        bike('a', 'RD 101 A', '0788000247', ['Jean HABIMANA']),
+        bike('b', 'RD 202 B', '0788000318', ['Eric NSENGIYUMVA']),
+      ];
+      expect(guessVehicle(vehicles, 'XXX NSENGIYUMVA', null)?.plate, 'RD 202 B');
+      expect(guessVehicle([...vehicles, bike('c', 'RD 303 C', '0788000999', ['Aline NSENGIYUMVA'])], 'XXX NSENGIYUMVA', null),
+          isNull, reason: 'two bikes share the surname');
+    });
+  });
+
+  group('Needs review items', () {
+    ReviewSms item(String id, String body, {Map<String, Object?>? parsed}) => ReviewSms.fromMap({
+      'id': id,
+      'smsId': 7,
+      'address': 'M-Money',
+      'body': body,
+      'date': DateTime.utc(2026, 11, 27, 18, 28).millisecondsSinceEpoch,
+      'reason': parsed == null ? 'unreadable' : 'unknown_name',
+      'parsed': parsed,
+    });
+
+    test('a read message keeps what the phone\'s template read', () {
+      final r = item('sms:7', accountWording, parsed: {
+        'amount': 6000,
+        'name': 'XXX NSENGIYUMVA',
+        'phone': null,
+        'txId': '48907312265',
+        'paidAtMillis': DateTime.utc(2026, 11, 27, 18, 27, 3).millisecondsSinceEpoch,
+      });
+      expect(r.unknownName, isTrue);
+      expect([r.fields.amount, r.fields.name, r.fields.txId], [6000, 'XXX NSENGIYUMVA', '48907312265']);
+      expect(r.fields.paidAt, DateTime.utc(2026, 11, 27, 18, 27, 3));
+    });
+
+    test('an unreadable one falls back to the field-by-field guess', () {
+      final r = item('h:1', accountWording);
+      expect(r.unknownName, isFalse);
+      expect(r.fields.txId, '48907312265');
+    });
+
+    test('"Not a driver" takes every message from that name off the list', () {
+      final items = [
+        item('sms:1', accountWording, parsed: {'amount': 6000, 'name': 'XXX NSENGIYUMVA', 'txId': 'A'}),
+        item('sms:2', 'x', parsed: {'amount': 3000, 'name': 'xxx  nsengiyumva', 'txId': 'B'}),
+        item('sms:3', mtnWording, parsed: {'amount': 6000, 'name': 'Jean HABIMANA', 'txId': 'C'}),
+      ];
+      expect(sameName(items, 'XXX NSENGIYUMVA').map((m) => m.id), ['sms:1', 'sms:2']);
     });
   });
 }

@@ -11,15 +11,28 @@ data class QueuedSms(val address: String, val body: String, val dateMillis: Long
 data class StoredTemplate(val regex: String, val groups: List<String>)
 
 /**
- * A message from the M-Money sender that says money was received but fits none of
- * the templates. It stays on this phone until someone types it in or dismisses it,
- * and is tried again on every run, so a new template picks it up by itself.
+ * A message from the M-Money sender that needs a person. Either it says money was
+ * received but fits none of the templates ([UNREADABLE]; tried again on every run,
+ * so a new template picks it up by itself), or it was read but the name is on no
+ * bike while the amount or surname looks like a driver's ([UNKNOWN_NAME]). It stays
+ * on this phone until someone types it in or dismisses it.
  */
-data class ReviewSms(val address: String, val body: String, val dateMillis: Long, val smsId: Long?) {
+data class ReviewSms(
+    val address: String,
+    val body: String,
+    val dateMillis: Long,
+    val smsId: Long?,
+    val reason: String = UNREADABLE,
+) {
     /** Stable id: the inbox row id, or a hash of the message when it came straight from the receiver. */
     val id: String get() = smsId?.let { "sms:$it" } ?: "h:${(address + "\n" + body).hashCode()}"
 
     fun toQueued() = QueuedSms(address, body, dateMillis, smsId)
+
+    companion object {
+        const val UNREADABLE = "unreadable"
+        const val UNKNOWN_NAME = "unknown_name"
+    }
 }
 
 /**
@@ -70,6 +83,21 @@ class ReaderStore(context: Context) {
         get() = prefs.getString("usernames", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
         set(v) = prefs.edit().putString("usernames", v.joinToString("\n")).apply()
 
+    /** What registered bikes are charged per day, week or month: a payment of a multiple of one looks like a driver's. */
+    var rates: Set<Int>
+        get() = prefs.getString("rates", "")!!.split(',').mapNotNull { it.toIntOrNull() }.filter { it > 0 }.toSet()
+        set(v) = prefs.edit().putString("rates", v.joinToString(",")).apply()
+
+    /** Normalized names someone marked "Not a driver": never put on Needs review again. */
+    var ignoredNames: Set<String>
+        get() = prefs.getString("ignored_names", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
+        set(v) = prefs.edit().putString("ignored_names", v.joinToString("\n")).apply()
+
+    /** Readable payments from names on no bike that were left out (not like a driver's, or marked not a driver). */
+    var skippedTotal: Int
+        get() = prefs.getInt("skipped_total", 0)
+        set(v) = prefs.edit().putInt("skipped_total", v).apply()
+
     /** Inbox messages newer than this have not been looked at yet. */
     var checkpointMillis: Long
         get() = prefs.getLong("checkpoint", 0L)
@@ -84,7 +112,7 @@ class ReaderStore(context: Context) {
         get() = prefs.getLong("last_run", 0L)
         set(v) = prefs.edit().putLong("last_run", v).apply()
 
-    /** Messages that looked like money received but didn't fit a template: the Needs review list. */
+    /** The size of the Needs review list (unreadable messages and unknown names). */
     val unreadable: Int get() = review().size
 
     var uploadedTotal: Int
@@ -126,7 +154,10 @@ class ReaderStore(context: Context) {
         val arr = JSONArray(prefs.getString("review", "[]"))
         return (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
-            ReviewSms(o.getString("address"), o.getString("body"), o.getLong("date"), o.optSmsId())
+            ReviewSms(
+                o.getString("address"), o.getString("body"), o.getLong("date"), o.optSmsId(),
+                o.optString("reason").ifEmpty { ReviewSms.UNREADABLE },
+            )
         }
     }
 
@@ -134,7 +165,10 @@ class ReaderStore(context: Context) {
     fun setReview(items: List<ReviewSms>) {
         val arr = JSONArray()
         for (s in items.sortedBy { it.dateMillis }.takeLast(200)) {
-            arr.put(JSONObject().put("address", s.address).put("body", s.body).put("date", s.dateMillis).putSmsId(s.smsId))
+            arr.put(
+                JSONObject().put("address", s.address).put("body", s.body).put("date", s.dateMillis)
+                    .put("reason", s.reason).putSmsId(s.smsId),
+            )
         }
         prefs.edit().putString("review", arr.toString()).commit()
     }
@@ -147,7 +181,7 @@ class ReaderStore(context: Context) {
             val i = all.indexOfFirst { it.body == s.body && it.address == s.address }
             when {
                 i < 0 -> all.add(s)
-                all[i].smsId == null && s.smsId != null -> all[i] = s
+                all[i].smsId == null && s.smsId != null -> all[i] = s.copy(reason = all[i].reason)
             }
         }
         setReview(all)

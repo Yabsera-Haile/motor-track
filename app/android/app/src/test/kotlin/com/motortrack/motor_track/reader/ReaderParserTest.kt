@@ -149,6 +149,23 @@ class ReaderParserTest {
     }
 
     @Test
+    fun unknownNamesGoToReviewOnlyWhenTheyLookLikeADriver() {
+        val usernames = setOf("JEAN HABIMANA", "ERIC NSENGIYUMVA")
+        val rates = setOf(6000, 42000)
+        // The masked first name of the account wording: the surname is a driver's.
+        val a = builtIns.parse(accountWording)!!
+        assertTrue(ReaderParser.looksLikeDriver(a.name, 1500, usernames, rates))
+        // A whole number of days (or of a weekly rate) from a stranger.
+        assertTrue(ReaderParser.looksLikeDriver("Grace UWASE", 12000, usernames, rates))
+        assertTrue(ReaderParser.looksLikeDriver("Grace UWASE", 84000, usernames, rates))
+        // Neither: most likely not rent.
+        assertFalse(ReaderParser.looksLikeDriver("Grace UWASE", 2500, usernames, rates))
+        assertFalse(ReaderParser.looksLikeDriver("Grace UWASE", 0, usernames, rates))
+        assertFalse(ReaderParser.looksLikeDriver("Grace UWASE", 6000, usernames, emptySet()))
+        assertEquals("NSENGIYUMVA", ReaderParser.surname("  xxx   Nsengiyumva "))
+    }
+
+    @Test
     fun spotsIncomingMoneyAndNormalizesNames() {
         assertTrue(ReaderParser.looksLikeIncoming("Y'ello! You have received 6000 RWF from ..."))
         assertFalse(ReaderParser.looksLikeIncoming("Your bundle is active"))

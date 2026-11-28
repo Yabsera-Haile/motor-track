@@ -122,7 +122,7 @@ class Repo extends ChangeNotifier {
       loadError = null;
       // Keep this phone's Reader looking for the current usernames.
       if (ReaderService.supported && myDevice?.isReader == true) {
-        unawaited(ReaderService.updateUsernames(allUsernames).catchError((Object _) {}));
+        unawaited(ReaderService.updateUsernames(allUsernames, rates: allRates).catchError((Object _) {}));
         // Every Reader knows MTN's current wordings, next to any it made with Fix.
         unawaited(ReaderService.ensureTemplates().then<void>((_) {}).catchError((Object _) {}));
       }
@@ -367,6 +367,9 @@ class Repo extends ChangeNotifier {
 
   /// Every MoMo username of the team's vehicles: the only senders a Reader uploads.
   List<String> get allUsernames => {for (final v in vehicles) ...v.momoUsernames}.toList();
+
+  /// Every bike's rate (per day, week or month), for the Reader's "looks like a driver" check.
+  List<int> get allRates => {for (final v in vehicles) if (v.amount > 0) v.amount}.toList();
 
   /// Saves the message format (reusing an identical one) and returns its id.
   Future<String> saveTemplate({required String sender, required String pattern, required String sample}) async {

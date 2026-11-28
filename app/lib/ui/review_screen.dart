@@ -10,8 +10,9 @@ import '../theme.dart';
 import 'inputs.dart';
 
 /// Settings → Reader → Needs review: money-received SMS that no template could
-/// read. They stay on this phone. Nothing is saved until a person checks the
-/// fields, picks the bike and taps Save.
+/// read, and read ones from a name on no bike that look like a driver's. They
+/// stay on this phone. Nothing is saved until a person checks the fields, picks
+/// the bike and taps Save.
 class ReviewScreen extends StatefulWidget {
   const ReviewScreen({super.key, required this.repo});
   final Repo repo;
@@ -21,9 +22,40 @@ class ReviewScreen extends StatefulWidget {
 }
 
 class _ReviewScreenState extends State<ReviewScreen> {
-  late Future<List<ReviewSms>> _items = ReaderService.reviewItems();
+  late Future<(List<ReviewSms>, ReaderStatus)> _items = _load();
 
-  void _reload() => setState(() => _items = ReaderService.reviewItems());
+  static Future<(List<ReviewSms>, ReaderStatus)> _load() async =>
+      (await ReaderService.reviewItems(), await ReaderService.status());
+
+  void _reload() => setState(() => _items = _load());
+
+  /// "Not a driver": this name's payments are skipped from now on; its other messages leave the list too.
+  Future<void> _notADriver(ReviewSms sms, List<ReviewSms> all) async {
+    final name = sms.fields.name;
+    if (name == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('$name is not a driver?'),
+        content: const Text(
+          'Money from this name is skipped from now on and never leaves this phone. '
+          'You can undo this at the bottom of this list.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Not a driver')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await ReaderService.ignoreName(name, sameName(all, name).map((m) => m.id));
+    _reload();
+  }
+
+  Future<void> _undoIgnore(String name) async {
+    await ReaderService.unignoreName(name);
+    _reload();
+  }
 
   Future<void> _dismiss(ReviewSms sms) async {
     final ok = await showDialog<bool>(
@@ -59,27 +91,52 @@ class _ReviewScreenState extends State<ReviewScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Needs review')),
-    body: FutureBuilder<List<ReviewSms>>(
+    body: FutureBuilder<(List<ReviewSms>, ReaderStatus)>(
       future: _items,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-        final items = snap.data ?? const <ReviewSms>[];
-        if (items.isEmpty) {
-          return const Padding(
-            padding: EdgeInsets.all(24),
-            child: Text('Nothing to review. Every M-Money message was read.', style: TextStyle(color: Palette.ink2)),
-          );
-        }
+        final items = snap.data?.$1 ?? const <ReviewSms>[];
+        final status = snap.data?.$2;
+        final skipped = status?.skippedTotal ?? 0;
+        final ignored = status?.ignoredNames ?? const <String>[];
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
-            const Text(
-              'The Reader couldn\'t read these M-Money messages, so nothing was saved for them. '
-              'They are tried again whenever the Reader learns a new format.',
-              style: TextStyle(fontSize: 14, color: Palette.ink2, height: 1.45),
+            Text(
+              items.isEmpty
+                  ? 'Nothing to review.'
+                  : 'Nothing was saved for these M-Money messages. Some the Reader couldn\'t read; they are '
+                        'tried again whenever it learns a new format. Others were read, but no bike has the name, '
+                        'while the amount or surname looks like a driver\'s.',
+              style: const TextStyle(fontSize: 14, color: Palette.ink2, height: 1.45),
             ),
             const SizedBox(height: 14),
-            for (final sms in items) _ReviewCard(sms: sms, onTypeIn: () => _typeIn(sms), onDismiss: () => _dismiss(sms)),
+            for (final sms in items)
+              _ReviewCard(
+                sms: sms,
+                onTypeIn: () => _typeIn(sms),
+                onDismiss: () => _dismiss(sms),
+                onNotADriver: () => _notADriver(sms, items),
+              ),
+            if (skipped > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  '$skipped payment${skipped == 1 ? '' : 's'} from names on no bike '
+                  '${skipped == 1 ? 'was' : 'were'} skipped: not like rent, or marked not a driver.',
+                  style: const TextStyle(fontSize: 13, color: Palette.ink2, height: 1.45),
+                ),
+              ),
+            if (ignored.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              const Text('Not drivers', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              for (final name in ignored)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(name),
+                  trailing: TextButton(onPressed: () => _undoIgnore(name), child: const Text('Undo')),
+                ),
+            ],
           ],
         );
       },
@@ -88,14 +145,15 @@ class _ReviewScreenState extends State<ReviewScreen> {
 }
 
 class _ReviewCard extends StatelessWidget {
-  const _ReviewCard({required this.sms, required this.onTypeIn, required this.onDismiss});
+  const _ReviewCard({required this.sms, required this.onTypeIn, required this.onDismiss, required this.onNotADriver});
   final ReviewSms sms;
   final VoidCallback onTypeIn;
   final VoidCallback onDismiss;
+  final VoidCallback onNotADriver;
 
   @override
   Widget build(BuildContext context) {
-    final guess = FallbackFields.parse(sms.body);
+    final guess = sms.fields;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -121,10 +179,18 @@ class _ReviewCard extends StatelessWidget {
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ],
+            if (sms.unknownName)
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text('No bike has this name.', style: TextStyle(fontSize: 13, color: Palette.warn)),
+              ),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(onPressed: onDismiss, child: const Text('Not a payment')),
+                if (sms.unknownName && guess.name != null)
+                  TextButton(onPressed: onNotADriver, child: const Text('Not a driver'))
+                else
+                  TextButton(onPressed: onDismiss, child: const Text('Not a payment')),
                 const SizedBox(width: 4),
                 FilledButton(onPressed: onTypeIn, child: const Text('Check and save')),
               ],
@@ -136,12 +202,15 @@ class _ReviewCard extends StatelessWidget {
   }
 }
 
-/// Which bike an SMS is probably from: its name among the usernames, else the last 3 phone digits.
+String _norm(String s) => s.trim().replaceAll(RegExp(r'\s+'), ' ').toUpperCase();
+String _surname(String s) => _norm(s).split(' ').last;
+
+/// Which bike an SMS is probably from: its name among the usernames, else the
+/// last 3 phone digits, else the surname (MTN sometimes masks the first name).
 @visibleForTesting
 Vehicle? guessVehicle(List<Vehicle> vehicles, String? name, String? phone) {
-  String norm(String s) => s.trim().replaceAll(RegExp(r'\s+'), ' ').toUpperCase();
   if (name != null) {
-    final byName = vehicles.where((v) => v.momoUsernames.any((u) => norm(u) == norm(name))).toList();
+    final byName = vehicles.where((v) => v.momoUsernames.any((u) => _norm(u) == _norm(name))).toList();
     if (byName.length == 1) return byName.single;
   }
   final last3 = digits(phone ?? '');
@@ -150,8 +219,17 @@ Vehicle? guessVehicle(List<Vehicle> vehicles, String? name, String? phone) {
     final byPhone = vehicles.where((v) => digits(v.phone).endsWith(end)).toList();
     if (byPhone.length == 1) return byPhone.single;
   }
+  if (name != null && _surname(name).length > 1) {
+    final bySurname = vehicles.where((v) => v.momoUsernames.any((u) => _surname(u) == _surname(name))).toList();
+    if (bySurname.length == 1) return bySurname.single;
+  }
   return null;
 }
+
+/// The messages in [items] from [name] (ignoring case and spacing), for "Not a driver".
+@visibleForTesting
+List<ReviewSms> sameName(List<ReviewSms> items, String name) =>
+    items.where((m) => m.fields.name != null && _norm(m.fields.name!) == _norm(name)).toList();
 
 class _ReviewSheet extends StatefulWidget {
   const _ReviewSheet({required this.repo, required this.sms});
@@ -163,7 +241,7 @@ class _ReviewSheet extends StatefulWidget {
 }
 
 class _ReviewSheetState extends State<_ReviewSheet> {
-  late final FallbackFields _guess = FallbackFields.parse(widget.sms.body);
+  late final FallbackFields _guess = widget.sms.fields;
   late final _amount = TextEditingController(text: _guess.amount == null ? '' : rwf(_guess.amount!));
   late final _name = TextEditingController(text: _guess.name ?? '');
   late final _txId = TextEditingController(text: _guess.txId ?? '');
@@ -277,9 +355,11 @@ class _ReviewSheetState extends State<_ReviewSheet> {
           const SizedBox(height: 14),
           const Text('Check and save', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
-          const Text(
-            'The app guessed these from the message. Check each one against it.',
-            style: TextStyle(fontSize: 14, color: Palette.ink2),
+          Text(
+            widget.sms.unknownName
+                ? 'No bike has this name yet. Pick the bike, and check the rest against the message.'
+                : 'The app guessed these from the message. Check each one against it.',
+            style: const TextStyle(fontSize: 14, color: Palette.ink2),
           ),
           const SizedBox(height: 10),
           Container(
