@@ -448,11 +448,23 @@ These files stay on the build PC and are not in git. Keep a backup of the first 
 | `app/android/app/google-services.json` | Firebase config (download again from the Firebase console if lost) |
 | `app/env/prod.json` | Supabase URL and publishable key of the live project |
 
+Build releases only with the release script, from Git Bash at the repo root:
+
 ```bash
-cd app && flutter build apk --release --split-per-abi --dart-define-from-file=env/prod.json
+tools/release.sh            # a new release
+tools/release.sh --rebuild  # the last release again, e.g. after a lost dist/ folder
 ```
 
-Hand out `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` (most phones), or `app-armeabi-v7a-release.apk` for older 32-bit phones. Raise `version:` in `pubspec.yaml` for every release, and the version shown in Settings (`settings_screen.dart`).
+Before each release, raise `version:` in `pubspec.yaml` (both parts, e.g. `0.8.0+14` → `0.8.1+15`) and the version shown in Settings (`settings_screen.dart`). Then commit, run the script, and commit the updated `tools/last-release-version-code` it leaves behind.
+
+Hand out `dist/motor-track-<version>-arm64-v8a-release.apk` (most phones), or the `armeabi-v7a` one for older 32-bit phones. `dist/motor-track-<version>.sha256` has their checksums.
+
+**Why a script.** A phone installs an update only if its *version code* is higher than the one it has. Since 0.8.0 the APKs are built with `--split-per-abi`, and Flutter then numbers them 1000 × ABI + build number: 0.8.0+14 is 1014 (armeabi-v7a) and 2014 (arm64-v8a). The same version built without `--split-per-abi` would be numbered only 15, and phones on 2014 would refuse it as a downgrade, which can't be undone without uninstalling (and so losing the Reader's setup). So the script:
+
+- always builds with `--split-per-abi`;
+- refuses to build if the arm64 version code isn't above the last release in `tools/last-release-version-code` (equal is allowed only with `--rebuild`), and records the new one afterwards;
+- refuses to build from uncommitted code, with a Flutter version other than `.fvmrc`'s, or without the files above;
+- checks every APK is signed with the team's key, has the expected version code and contains the app code, before copying it to `dist/`.
 
 Before handing an APK out, check it contains the app code: `lib/arm64-v8a/libapp.so` (about 6.5 MB) must be inside the file. An APK without it installs fine but closes as soon as it opens. That happened once after the build folder moved: Flutter's cache in `app/.dart_tool/flutter_build` still thought the code was compiled. Deleting that folder and building again fixes it.
 
