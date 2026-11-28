@@ -35,6 +35,7 @@ class _RecordPaymentSheet extends StatefulWidget {
 class _RecordPaymentSheetState extends State<_RecordPaymentSheet> {
   late final _amount = TextEditingController(text: rwf(widget.vehicle.amount));
   final _note = TextEditingController();
+  final _txId = TextEditingController();
   late final Future<List<DueRow>> _open = widget.repo.openDues(widget.vehicle.id);
   PaymentSource _source = PaymentSource.cash;
   late String? _holder = widget.repo.me?.id;
@@ -48,6 +49,7 @@ class _RecordPaymentSheetState extends State<_RecordPaymentSheet> {
   void dispose() {
     _amount.dispose();
     _note.dispose();
+    _txId.dispose();
     super.dispose();
   }
 
@@ -88,8 +90,11 @@ class _RecordPaymentSheetState extends State<_RecordPaymentSheet> {
         source: _source,
         heldById: _holder,
         note: _note.text,
+        txId: _txId.text,
       );
       if (mounted) Navigator.of(context).pop(true);
+    } on SaveError catch (e) {
+      setState(() => _error = e.message);
     } catch (_) {
       setState(() => _error = 'Couldn\'t save. Check your connection and try again.');
     } finally {
@@ -212,6 +217,17 @@ class _RecordPaymentSheetState extends State<_RecordPaymentSheet> {
                   '${longDate(_when)} · ${_two(_when.hour)}:${_two(_when.minute)}',
                   style: const TextStyle(fontSize: 16),
                 ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _txId,
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9./-]'))],
+              decoration: const InputDecoration(
+                labelText: 'MoMo FT Id (optional)',
+                hintText: 'e.g. 48907312265',
+                helperText: 'For MoMo money typed in by hand. The Reader then won\'t count its SMS again.',
+                helperMaxLines: 2,
               ),
             ),
             const SizedBox(height: 12),
