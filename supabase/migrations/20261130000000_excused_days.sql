@@ -261,10 +261,12 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------- views
--- v_dues: excused days get status 'excused' and their reason. New columns at the end.
+-- v_dues: excused days get status 'excused' and their reason. New columns at the end
+-- (the dues columns are listed, not d.*, so the new dues.excused_amount comes last too).
 create or replace view public.v_dues with (security_invoker = true) as
 select
-  d.*,
+  d.id, d.vehicle_id, d.kind, d.period_start, d.period_end, d.due_date,
+  d.amount_due, d.amount_paid, d.fully_paid_at, d.created_at,
   case
     when d.kind = 'rest' then 'rest'
     when d.kind = 'excused' then 'excused'
@@ -280,7 +282,8 @@ select
   e.id as excuse_id,
   e.kind as excuse_kind,
   e.reason as excuse_reason,
-  e.note as excuse_note
+  e.note as excuse_note,
+  d.excused_amount
 from public.dues d
 cross join lateral (
   select coalesce((select missed_alert_offset from public.settings), interval '7 hours') as grace
