@@ -218,5 +218,11 @@ select is(private.my_member_id(), null, '... it has no access any more');
 select is((select count(*)::int from public.team_log where action in ('removed', 'signed_out', 'link_approved', 'link_rejected')), 4,
   'every change is in the team log');
 
+-- Any phone can sign itself out (a manager's only setting).
+select pg_temp.as_phone(3);
+select is(public.leave_this_phone() ->> 'status', 'ok', 'Kevin signs his phone out');
+select is(private.my_member_id(), null, '... and it has no access');
+select is(public.leave_this_phone() ->> 'status', 'not_found', '... once');
+
 select * from finish();
 rollback;

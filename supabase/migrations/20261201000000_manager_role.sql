@@ -387,6 +387,20 @@ begin
   return jsonb_build_object('status', 'ok');
 end $$;
 
+-- Any phone on the team: sign this phone out (Settings → Sign out; a manager's only setting).
+create function public.leave_this_phone() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  d public.devices;
+begin
+  delete from public.devices where id = auth.uid() returning * into d;
+  if not found then
+    return jsonb_build_object('status', 'not_found');
+  end if;
+  perform private.log_team('signed_out', d.member_id, d.id, 'signed out on the phone itself');
+  return jsonb_build_object('status', 'ok');
+end $$;
+
 -- Owners: every phone on the team (for "Sign out").
 create function public.team_phones() returns jsonb
 language sql stable security definer set search_path = '' as $$
@@ -399,7 +413,8 @@ $$;
 
 revoke execute on function public.my_link_request(), public.decide_team_request(uuid, boolean, boolean),
   public.set_member_role(uuid, text), public.remove_member(uuid), public.sign_out_device(uuid),
-  public.team_phones() from public, anon;
+  public.team_phones(), public.leave_this_phone() from public, anon;
+grant execute on function public.leave_this_phone() to authenticated;
 grant execute on function public.my_link_request(), public.decide_team_request(uuid, boolean, boolean),
   public.set_member_role(uuid, text), public.remove_member(uuid), public.sign_out_device(uuid),
   public.team_phones() to authenticated;
@@ -670,12 +685,12 @@ language sql stable security definer set search_path = '' as $$
     'collection_pct', case when coalesce(b.expected, 0) > 0
                            then round(100.0 * coalesce(b.collected, 0) / b.expected)::int end,
     'weekly', coalesce((
-      select jsonb_agg(jsonb_build_object('week', w.week, 'collection_pct', w.pct) order by w.week)
-      from (select date_trunc('week', dd.due_date)::date as week,
-                   case when sum(dd.amount_due) > 0 then round(100.0 * coalesce((
-                     select sum(m.amount) from money m where m.vehicle_id = b.id
-                       and date_trunc('week', m.day)::date = date_trunc('week', dd.due_date)::date), 0)
-                     / sum(dd.amount_due))::int end as pct
+      select jsonb_agg(jsonb_build_object('week', w.week, 'collection_pct',
+               case when w.expected > 0 then round(100.0 * coalesce((
+                 select sum(m.amount) from money m
+                 where m.vehicle_id = b.id and date_trunc('week', m.day)::date = w.week), 0) / w.expected)::int end)
+             order by w.week)
+      from (select date_trunc('week', dd.due_date)::date as week, sum(dd.amount_due) as expected
             from days dd where dd.vehicle_id = b.id
             group by 1) w), '[]'::jsonb)
   ) order by b.is_active desc, b.plate), '[]'::jsonb) end
