@@ -142,6 +142,14 @@ Rows 1–12 (with a 14:00 Day missed time) are tested in `supabase/tests/databas
 
 **On the Home card**, today's status uses what was **sent today** (e.g. "Partial · 3,000 of 6,000"). Older debt is shown as its own line ("Also owes 6,000 from Mon 2 Nov").
 
+**Excused days** (0.8.3, owner only). The owner can excuse one day or a range for a daily bike, past or future, with a reason (Sick, Bike repair, Accident, Family emergency, Other) and an optional note. An excused day owes nothing: it is never late, missed or arrears, sends no "not paid" alerts, and money already paid on it moves on to the next days owed by the rules above. Excusing a day in arrears clears it. Rest days and days before the start date are skipped. It can be undone (the day owes its amount again), and every excuse stays in a log with who, when and why. The card and calendar show "Excused · Sick". Weekly and monthly bikes can't be excused yet.
+
+Each excused day is **forgiven** (the default: never charged) or **postponed**. Postponed is offered only for bikes with *On an ownership plan* switched on (owner only). It owes nothing on the day too, but is recorded as still owed at the end of the plan. Reports count forgiven and postponed days separately.
+
+> **Ownership plans aren't built yet.** When they are, every postponed day pushes the plan's finish date back by one day: it is paid at the end instead of on the day. Until then, postponed days are only recorded and counted.
+
+**Roles.** Members have a role: `owner`, `member`, or `manager` (reserved for the read-only manager role). Excusing days, undoing an excuse and the ownership-plan switch are owner-only, checked in the database. Only an owner can change a role; the first owner is set once from the Supabase SQL editor.
+
 ### 4.3 Matching an SMS to a vehicle
 1. The SMS **sender** must be the one chosen in Reader setup (e.g. `M-Money`).
 2. The text must fit the saved **template** (see 5.2). Other M-Money messages, like transfers you sent, are ignored.
