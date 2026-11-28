@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/card_state.dart';
+import '../data/excuses.dart';
 import '../data/history.dart';
 import '../data/models.dart';
 import '../data/phone.dart';
@@ -8,6 +9,7 @@ import '../data/repo.dart';
 import '../format.dart';
 import '../theme.dart';
 import 'call_driver.dart';
+import 'excuse_sheet.dart';
 import 'home_screen.dart' show confirmDelete;
 import 'message_driver_sheet.dart';
 import 'record_payment_sheet.dart';
@@ -87,6 +89,37 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
     );
     if (day == null || !mounted) return;
     await _savePaymentDay(p, dateOnly(day));
+  }
+
+  Future<void> _undoExcuse(ExcusedDay e) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Undo the excuse for ${shortDate(e.day)}?'),
+        content: const Text('The day owes its amount again, as if it was never excused. The log keeps a record.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Undo')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final status = await repo.undoExcuse(e.id);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(switch (status) {
+            'ok' => '${shortDate(e.day)} owes again.',
+            'not_owner' => 'Only the owner can undo an excuse.',
+            _ => 'It was already undone.',
+          }),
+        ),
+      );
+      _reload();
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text("Couldn't save. Check your connection and try again.")));
+    }
   }
 
   void _edit(Vehicle v) => Navigator.of(context).push(
@@ -200,9 +233,12 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
             IconButton(tooltip: 'Edit vehicle', icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(v)),
             PopupMenuButton<String>(
               tooltip: 'More',
-              onSelected: (_) => confirmDelete(context, repo, v),
-              itemBuilder: (_) => const [
-                PopupMenuItem(
+              onSelected: (a) => a == 'excuse' ? showExcuseSheet(context, repo, v) : confirmDelete(context, repo, v),
+              itemBuilder: (_) => [
+                // Owner only (the database refuses anyone else too).
+                if (repo.isOwner && v.frequency == Frequency.daily)
+                  const PopupMenuItem(value: 'excuse', child: Text('Excuse days…')),
+                const PopupMenuItem(
                   value: 'delete',
                   child: Text('Delete vehicle', style: TextStyle(color: Palette.bad)),
                 ),
@@ -259,7 +295,13 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
                         deadline: repo.settings.deadline,
                         cutoff: repo.settings.missedLabel,
                         onSelect: (d) => setState(() => _selected = d),
+                        memberName: repo.memberName,
+                        onUndoExcuse: repo.isOwner ? (e) => _undoExcuse(e) : null,
                       ),
+                      if (h.excuses.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _ExcuseLogCard(excuses: h.excuses, memberName: repo.memberName),
+                      ],
                       const SizedBox(height: 12),
                       _PaymentsCard(
                         payments: h.payments,
@@ -439,6 +481,8 @@ class _CalendarCard extends StatelessWidget {
     required this.deadline,
     required this.cutoff,
     required this.onSelect,
+    required this.memberName,
+    this.onUndoExcuse,
   });
 
   final Vehicle vehicle;
@@ -449,6 +493,10 @@ class _CalendarCard extends StatelessWidget {
   final String deadline;
   final String cutoff;
   final ValueChanged<DateTime> onSelect;
+  final String Function(String? memberId) memberName;
+
+  /// Set for the owner: shows "Undo excuse" on an excused day.
+  final ValueChanged<ExcusedDay>? onUndoExcuse;
 
   @override
   Widget build(BuildContext context) {
@@ -462,7 +510,10 @@ class _CalendarCard extends StatelessWidget {
       today: today,
       deadline: deadline,
       cutoff: cutoff,
+      excused: history.excuseOn(selected),
+      memberName: memberName,
     );
+    final excuse = history.excuseOn(selected);
 
     return Card(
       child: Padding(
@@ -505,7 +556,13 @@ class _CalendarCard extends StatelessWidget {
                           padding: EdgeInsets.only(left: i == 0 ? 0 : 6),
                           child: _DayButton(
                             day: days[w * 7 + i],
-                            cell: calendarCell(days[w * 7 + i], history.dues[days[w * 7 + i]], vehicle, today),
+                            cell: calendarCell(
+                              days[w * 7 + i],
+                              history.dues[days[w * 7 + i]],
+                              vehicle,
+                              today,
+                              excused: history.excuseOn(days[w * 7 + i]),
+                            ),
                             selected: days[w * 7 + i] == selected,
                             onTap: () => onSelect(days[w * 7 + i]),
                           ),
@@ -524,6 +581,11 @@ class _CalendarCard extends StatelessWidget {
                   Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 3),
                   Text(text, style: const TextStyle(fontSize: 13, color: Palette.ink2, height: 1.45)),
+                  if (excuse != null && onUndoExcuse != null)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(onPressed: () => onUndoExcuse!(excuse), child: const Text('Undo excuse')),
+                    ),
                 ],
               ),
             ),
@@ -537,6 +599,7 @@ class _CalendarCard extends StatelessWidget {
                 _Legend(DayCell.part, 'Partly paid'),
                 _Legend(DayCell.miss, 'Unpaid'),
                 _Legend(DayCell.rest, 'Rest day'),
+                _Legend(DayCell.excused, 'Excused'),
                 _Legend(DayCell.due, 'Due today'),
               ],
             ),
@@ -571,6 +634,7 @@ class _DayButton extends StatelessWidget {
       DayCell.part => (Palette.warnBg, Palette.warn, Border.all(color: Palette.lateLine, width: 2)),
       DayCell.miss => (Palette.missFill, Palette.bad, Border.all(color: Palette.missLine, width: 2)),
       DayCell.rest => (Palette.rest, Palette.ink2, null),
+      DayCell.excused => (Palette.excused, Palette.excusedInk, Border.all(color: Palette.excusedInk)),
       DayCell.due => (Palette.surface, Palette.ink, Border.all(color: Palette.ink, width: 2)),
       DayCell.none || DayCell.future => (Palette.surface, Palette.ink3, Border.all(color: Palette.control)),
     };
@@ -632,6 +696,7 @@ class _MiniSquare extends StatelessWidget {
       DayCell.part => (Palette.warnBg, Border.all(color: Palette.lateLine, width: 1.5)),
       DayCell.miss => (Palette.missFill, Border.all(color: Palette.missLine, width: 1.5)),
       DayCell.rest => (Palette.rest, null),
+      DayCell.excused => (Palette.excused, Border.all(color: Palette.excusedInk)),
       DayCell.due => (Palette.surface, Border.all(color: Palette.ink, width: 1.5)),
       DayCell.none || DayCell.future => (Palette.surface, Border.all(color: Palette.control)),
     };
@@ -817,4 +882,44 @@ class _PaymentRowTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Who excused which days, when and why; undone ones stay, marked.
+class _ExcuseLogCard extends StatelessWidget {
+  const _ExcuseLogCard({required this.excuses, required this.memberName});
+  final List<ExcusedDay> excuses;
+  final String Function(String? memberId) memberName;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Excused days', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          for (final e in excuses.take(30))
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${shortDate(e.day)} · ${excuseLabel(e.reason, e.kind)}${e.live ? '' : ' · undone'}',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: e.live ? Palette.ink : Palette.ink2,
+                      decoration: e.live ? null : TextDecoration.lineThrough,
+                    ),
+                  ),
+                  Text(excuseLogLine(e, memberName), style: const TextStyle(fontSize: 12, color: Palette.ink2)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 }

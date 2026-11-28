@@ -15,6 +15,7 @@ class Vehicle {
     required this.restWeekdays,
     required this.startDate,
     required this.isActive,
+    this.onOwnershipPlan = false,
   });
 
   final String id;
@@ -29,6 +30,9 @@ class Vehicle {
   final DateTime startDate;
   final bool isActive;
 
+  /// The driver is buying the bike; only then can excused days be postponed.
+  final bool onOwnershipPlan;
+
   factory Vehicle.fromRow(Map<String, dynamic> r) => Vehicle(
     id: r['id'] as String,
     driverName: r['driver_name'] as String,
@@ -41,6 +45,7 @@ class Vehicle {
     restWeekdays: ((r['rest_weekdays'] as List?) ?? const []).cast<int>(),
     startDate: parseDate(r['start_date'] as String),
     isActive: r['is_active'] as bool,
+    onOwnershipPlan: r['on_ownership_plan'] as bool? ?? false,
   );
 
   /// "6,000 RWF / day · Rest day Sun"
@@ -91,6 +96,8 @@ class VehicleToday {
     required this.oldestUnpaid,
     required this.credit,
     required this.lastPaidAt,
+    this.currentExcuseReason,
+    this.currentExcuseKind,
   });
 
   final String vehicleId;
@@ -104,6 +111,10 @@ class VehicleToday {
   final int credit;
   final DateTime? lastPaidAt;
 
+  /// When today is excused (currentKind 'excused'): its reason and kind, as in the database.
+  final String? currentExcuseReason;
+  final String? currentExcuseKind;
+
   factory VehicleToday.fromRow(Map<String, dynamic> r) => VehicleToday(
     vehicleId: r['vehicle_id'] as String,
     currentKind: r['current_kind'] as String?,
@@ -115,11 +126,13 @@ class VehicleToday {
     oldestUnpaid: r['oldest_unpaid'] == null ? null : parseDate(r['oldest_unpaid'] as String),
     credit: r['credit'] as int,
     lastPaidAt: r['last_paid_at'] == null ? null : DateTime.parse(r['last_paid_at'] as String),
+    currentExcuseReason: r['current_excuse_reason'] as String?,
+    currentExcuseKind: r['current_excuse_kind'] as String?,
   );
 }
 
 /// Status of one due, as computed by v_dues.
-enum DueStatus { onTime, late, partialOpen, open, partial, unpaid, rest }
+enum DueStatus { onTime, late, partialOpen, open, partial, unpaid, rest, excused }
 
 DueStatus dueStatusFromDb(String s) => switch (s) {
   'on_time' => DueStatus.onTime,
@@ -128,6 +141,7 @@ DueStatus dueStatusFromDb(String s) => switch (s) {
   'open' => DueStatus.open,
   'partial' => DueStatus.partial,
   'unpaid' => DueStatus.unpaid,
+  'excused' => DueStatus.excused,
   _ => DueStatus.rest,
 };
 
@@ -145,13 +159,22 @@ class DueDay {
 }
 
 class Member {
-  const Member({required this.id, required this.name, this.momoNumber});
+  const Member({required this.id, required this.name, this.momoNumber, this.role = 'member'});
   final String id;
   final String name;
   final String? momoNumber;
 
-  factory Member.fromRow(Map<String, dynamic> r) =>
-      Member(id: r['id'] as String, name: r['name'] as String, momoNumber: r['momo_number'] as String?);
+  /// owner, manager (reserved) or member.
+  final String role;
+
+  bool get isOwner => role == 'owner';
+
+  factory Member.fromRow(Map<String, dynamic> r) => Member(
+    id: r['id'] as String,
+    name: r['name'] as String,
+    momoNumber: r['momo_number'] as String?,
+    role: r['role'] as String? ?? 'member',
+  );
 }
 
 /// What one member has collected and deposited (view v_member_balances).

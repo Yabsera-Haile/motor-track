@@ -1,5 +1,6 @@
 import '../format.dart';
 import 'card_state.dart';
+import 'excuses.dart';
 import 'models.dart';
 
 /// A due as shown on the vehicle calendar (a row of v_dues).
@@ -15,6 +16,10 @@ class DueRow {
     DateTime? periodStart,
     DateTime? periodEnd,
     this.paidByCutoff = 0,
+    this.excuseId,
+    this.excuseKind,
+    this.excuseReason,
+    this.excuseNote,
   }) : periodStart = periodStart ?? dueDate,
        periodEnd = periodEnd ?? dueDate;
 
@@ -33,6 +38,12 @@ class DueRow {
   /// What reached this day from payments sent before its Day missed time.
   final int paidByCutoff;
 
+  /// When the day is excused (status excused): the live excuse.
+  final String? excuseId;
+  final ExcuseKind? excuseKind;
+  final ExcuseReason? excuseReason;
+  final String? excuseNote;
+
   int get remaining => amountDue - amountPaid;
 
   bool covers(DateTime day) => !day.isBefore(periodStart) && !day.isAfter(periodEnd);
@@ -48,6 +59,10 @@ class DueRow {
     periodStart: r['period_start'] == null ? null : parseDate(r['period_start'] as String),
     periodEnd: r['period_end'] == null ? null : parseDate(r['period_end'] as String),
     paidByCutoff: (r['paid_by_cutoff'] as num?)?.toInt() ?? 0,
+    excuseId: r['excuse_id'] as String?,
+    excuseKind: r['excuse_id'] == null ? null : ExcuseKind.fromDb(r['excuse_kind'] as String?),
+    excuseReason: r['excuse_id'] == null ? null : ExcuseReason.fromDb(r['excuse_reason'] as String?),
+    excuseNote: r['excuse_note'] as String?,
   );
 }
 
@@ -130,10 +145,11 @@ List<DateTime> calendarDays(DateTime today) {
   return List.generate(35, (i) => DateTime(start.year, start.month, start.day + i));
 }
 
-/// The square for one calendar day.
-DayCell calendarCell(DateTime day, DueRow? due, Vehicle v, DateTime today) {
+/// The square for one calendar day. [excused] is a live excuse for a day that has no due yet (the future).
+DayCell calendarCell(DateTime day, DueRow? due, Vehicle v, DateTime today, {ExcusedDay? excused}) {
   if (due == null) {
     if (!day.isAfter(today) || day.isBefore(v.startDate) || !v.isActive) return DayCell.none;
+    if (excused != null && excused.live) return DayCell.excused;
     if (v.frequency == Frequency.daily && v.restWeekdays.contains(day.weekday)) return DayCell.rest;
     return DayCell.future;
   }
@@ -148,6 +164,7 @@ DayCell cellForStatus(DueStatus status) => switch (status) {
   DueStatus.unpaid => DayCell.miss,
   DueStatus.open => DayCell.due,
   DueStatus.rest => DayCell.rest,
+  DueStatus.excused => DayCell.excused,
 };
 
 /// The explanation shown when a calendar day is tapped.
@@ -159,8 +176,24 @@ DayCell cellForStatus(DueStatus status) => switch (status) {
   required DateTime today,
   required String deadline,
   String cutoff = '07:00 next day',
+  ExcusedDay? excused,
+  String Function(String? memberId)? memberName,
 }) {
   final title = '${weekdayShort[day.weekday - 1]} ${dateOnlyLabel(day)}';
+  // An excused day: owes nothing. [excused] is its live excuse (the log row), when known.
+  if (due?.status == DueStatus.excused || (due == null && excused != null && excused.live)) {
+    final reason = due?.excuseReason ?? excused!.reason;
+    final kind = due?.excuseKind ?? excused?.kind ?? ExcuseKind.forgiven;
+    final note = due?.excuseNote ?? excused?.note;
+    final who = excused == null || memberName == null
+        ? ''
+        : ' Excused by ${memberName(excused.excusedBy)} on ${shortDate(toKigali(excused.createdAt))}.';
+    return (
+      '$title · ${excuseLabel(reason, kind)}',
+      '${kind == ExcuseKind.postponed ? 'Owes nothing today; still owed at the end of the ownership plan.' : 'Owes nothing.'}'
+          '${note == null || note.isEmpty ? '' : ' "$note"'}$who',
+    );
+  }
   if (due == null) {
     if (day.isAfter(today) && v.isActive && !day.isBefore(v.startDate)) {
       final rest = v.frequency == Frequency.daily && v.restWeekdays.contains(day.weekday);
@@ -191,6 +224,7 @@ DayCell cellForStatus(DueStatus status) => switch (status) {
   final nothingSent = due.sentInPeriod == 0 && due.kind == 'due' ? 'Nothing was sent that day. ' : '';
   return switch (due.status) {
     DueStatus.rest => ('$title · Rest day', 'No payment expected.'),
+    DueStatus.excused => ('$title · Excused', 'Owes nothing.'),
     DueStatus.onTime => ('$title · Paid on time', '${rwf(due.amountDue)} RWF. ${coveredBy()}'),
     DueStatus.late => ('$title · Paid late', '$nothingSent${coveredBy()}'),
     DueStatus.open when due.dueDate.isBefore(today) => (

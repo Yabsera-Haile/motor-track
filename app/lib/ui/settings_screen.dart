@@ -129,7 +129,7 @@ class SettingsScreen extends StatelessWidget {
                 for (final (i, m) in repo.members.indexed) ...[
                   if (i > 0) const Divider(),
                   ListTile(
-                    title: Text(m.name),
+                    title: Text(m.isOwner ? '${m.name} · Owner' : m.name),
                     subtitle: Text(m.momoNumber == null ? 'No MoMo number yet' : 'MoMo ${m.momoNumber}'),
                     trailing: const Icon(Icons.edit_outlined, size: 20, color: Palette.ink2),
                     onTap: () => _editMomo(context, m),
@@ -140,7 +140,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 18),
           const Text(
-            'Motor Track 0.8.2 · MVP',
+            'Motor Track 0.8.3 · MVP',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: Palette.ink2),
           ),
