@@ -2,7 +2,7 @@
 
 An internal Android app for a small motorbike rental business. Each driver pays a daily rent by MTN MoMo. Motor Track reads the M-Money SMS on the phone that receives the money, marks each driver as paid, alerts the team when someone is late or short, and reports on collections and bank deposits.
 
-**Version 0.7.0** · Android · Flutter app + free Supabase backend + Firebase push notifications
+**Version 0.8.0** · Android · Flutter app + free Supabase backend + Firebase push notifications
 
 <p>
   <img src="docs/screenshots/03-home.png" width="240" alt="Home screen: today's collection and vehicle cards">
@@ -255,7 +255,7 @@ Do this once, on the phone whose MoMo number drivers pay into (Settings → **Se
 
 1. **Permissions.** Allow **Read SMS**, and allow the app to ignore **battery saver**. Phones like Tecno, Infinix and Samsung otherwise stop the app in the background.
 2. **Pick the sender:** tap `M-Money` in the list of SMS senders.
-3. **Pick a sample:** tap a recent "You have received…" message. The app finds the amount, name, phone, date and transaction ID in it. It knows MTN's wording, including money sent from an Airtel number (those add "Message from sender: … FSP:Airtel" before the balance). If something is wrong, tap **Fix** and show it the right words. Numbers and names in the rest of the message are treated as changing, so the result fits every driver's messages, not just the sample's.
+3. **Pick a sample:** tap a recent "You have received…" message. The app finds the amount, name, phone, date and transaction ID in it. It knows both of MTN's wordings: "from Name (phone) … FT Id" (also when money comes from an Airtel number, which adds "Message from sender: … FSP:Airtel" before the balance) and "from Name on your mobile money account … Financial Transaction Id". If something is wrong, tap **Fix** and show it the right words. The format you make is added to the ones the app knows, not swapped in. Numbers and names in the rest of the message are treated as changing, so the result fits every driver's messages, not just the sample's.
 4. **Almost done:** confirm the MoMo wallet is yours, choose whether to **import past payments** from registered drivers, and tap **Turn on Reader**.
 
 From then on, the Reader checks for new M-Money SMS straight away and also every 15 minutes, and uploads only payments from registered drivers. If the phone is offline, payments wait and upload later. The same SMS is never counted twice.
@@ -267,7 +267,8 @@ Also set **Android Settings → Apps → Motor Track → Battery → Unrestricte
 ### Everyday tips
 
 - Keep the MoMo phone **on, charged and online**. If it stops checking, everyone gets a "Reader offline" alert.
-- If MTN changes the wording of its SMS, run **Set up Reader** again with a new sample.
+- If MTN changes the wording of its SMS, the payments it couldn't read wait under Settings → Reader → **Needs review** on the MoMo phone. Tap **Check and save**: the app fills in what it found, you pick the bike and check each field. Nothing is saved until you do. To read the new wording by itself from then on, run **Set up Reader** again and use **Fix** on one of those messages.
+- Typing in a MoMo payment by hand? Add its **FT Id**: then the Reader won't count its SMS again. Without it, a MoMo payment of the same amount for the same bike within 12 hours raises a **Maybe counted twice** alert: remove one of the two payments, or tap **Both are real**.
 - Record every **bank deposit**, so "not yet deposited" stays right.
 - Open the app regularly: the free backend pauses after **7 days with no use** (it can be restored from the Supabase dashboard with no data lost).
 
