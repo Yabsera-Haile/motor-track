@@ -119,10 +119,11 @@ select is((pg_temp.today(25)).credit, 0, '... not credit');
 select pg_temp.pay(125, 18000, '2026-11-18 20:00+02');
 select is((pg_temp.today(125)).credit, 6000, 'only what is left after the arrears is credit');
 
--- Count for arrears: the oldest arrears day first, then the usual order.
+-- Count for arrears: all arrears, oldest first, then today, then credit.
 select pg_temp.pay(28, 12000, '2026-11-18 20:00+02', true);
 select is(array[pg_temp.paid(28, '2026-11-13'), pg_temp.paid(28, '2026-11-15'), pg_temp.paid(28, '2026-11-18')],
-  array[6000, 0, 6000], 'Count for arrears, 12k: D-5 (oldest) first, then D as usual; D-3 waits');
+  array[6000, 6000, 0], 'Count for arrears, 12k: clears D-5 and D-3 (oldest first); D stays pending');
+select is(pg_temp.st(28, '2026-11-18'), 'open', '... D is still open (due by 14:00 tomorrow)');
 update public.payments set for_date = '2026-11-15' where vehicle_id = pg_temp.v(28) and paid_at = '2026-11-18 20:00+02';
 select is(array[pg_temp.paid(28, '2026-11-13'), pg_temp.paid(28, '2026-11-15'), pg_temp.paid(28, '2026-11-18')],
   array[0, 6000, 6000], 'picking one arrears day (D-3) pays that day first');
@@ -130,7 +131,8 @@ select is((select for_arrears from public.payments where vehicle_id = pg_temp.v(
   false, 'picking a day turns "oldest arrears first" off');
 update public.payments set for_date = null, for_arrears = true
 where vehicle_id = pg_temp.v(28) and paid_at = '2026-11-18 20:00+02';
-select is(pg_temp.paid(28, '2026-11-13'), 6000, 'turning it back on moves the money back to D-5');
+select is(array[pg_temp.paid(28, '2026-11-13'), pg_temp.paid(28, '2026-11-15'), pg_temp.paid(28, '2026-11-18')],
+  array[6000, 6000, 0], 'turning it back on: both arrears days again');
 update public.payments set for_arrears = false where vehicle_id = pg_temp.v(28) and paid_at = '2026-11-18 20:00+02';
 select is(array[pg_temp.paid(28, '2026-11-13'), pg_temp.paid(28, '2026-11-15')], array[0, 6000],
   'Place automatically: newest missed day (D-3) first again');
@@ -138,6 +140,10 @@ select is(array[pg_temp.paid(28, '2026-11-13'), pg_temp.paid(28, '2026-11-15')],
 select pg_temp.pay(31, 3000, '2026-11-18 20:00+02', true);
 select is(array[pg_temp.paid(31, '2026-11-13'), pg_temp.paid(31, '2026-11-18')], array[3000, 0],
   'Count for arrears with less than a day: all of it to the oldest arrears day');
+select pg_temp.pay(31, 21000, '2026-11-18 20:30+02', true);
+select is(array[pg_temp.paid(31, '2026-11-13'), pg_temp.paid(31, '2026-11-15'), pg_temp.paid(31, '2026-11-18')],
+  array[6000, 6000, 6000], 'Count for arrears, 21k more: the rest of D-5, then D-3, then D');
+select is((pg_temp.today(31)).credit, 6000, '... and what is left is credit');
 
 -- 42k on top of a paid D: seven days of credit, paid off as the days come.
 select pg_temp.pay(26, 6000, '2026-11-18 10:00+02');

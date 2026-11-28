@@ -70,15 +70,19 @@ void main() {
       expect(previewPayment(open, 27000, paidAt: DateTime(2026, 11, 3, 20)).credit, 3000);
     });
 
-    test('Count for arrears: the oldest arrears day first, then the usual order', () {
+    test('Count for arrears: all arrears oldest first, then today, then credit', () {
+      // At 20:00 Fri 30, Sat 31 and Mon 2 are all arrears (their 07:00 has passed).
       final p = previewPayment(open, 12000, paidAt: DateTime(2026, 11, 3, 20), forArrears: true);
-      expect(days(p), [(30, 6000), (3, 6000), (2, 0), (31, 0)]);
+      expect(days(p), [(30, 6000), (31, 6000), (2, 0), (3, 0)]);
+      final all = previewPayment(open, 30000, paidAt: DateTime(2026, 11, 3, 20), forArrears: true);
+      expect(days(all), [(30, 6000), (31, 6000), (2, 6000), (3, 6000)]);
+      expect(all.credit, 6000);
     });
 
     test('Count for arrears skips yesterday while it is still in its grace window', () {
-      // 03:00 on Tue: Mon is not arrears until 07:00, so Fri 30 (oldest arrears) goes first.
-      final p = previewPayment(open, 6000, paidAt: DateTime(2026, 11, 3, 3), forArrears: true);
-      expect(days(p), [(30, 6000), (2, 0), (3, 0), (31, 0)]);
+      // 03:00 on Tue: Mon is not arrears until 07:00, so only Fri 30 and Sat 31 jump the queue.
+      final p = previewPayment(open, 12000, paidAt: DateTime(2026, 11, 3, 3), forArrears: true);
+      expect(days(p), [(30, 6000), (31, 6000), (2, 0), (3, 0)]);
     });
 
     test('a picked day wins over Count for arrears', () {

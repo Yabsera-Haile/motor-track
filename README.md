@@ -113,7 +113,7 @@ Tap a card to open it. You see:
 - **Owes** (or **Credit** if the driver paid ahead), and since when.
 - **Record cash payment** and **Message driver** buttons.
 - A **calendar of the last 5 weeks**. Each day is coloured: green paid on time, orange paid late, red outline missed, grey rest day, outlined today. Tap a day to see what was paid for it.
-- The **payment list** further down, with MoMo or cash tags. Each payment's **⋮** menu has **Count for a day…** (make it pay a chosen day first, for example when a driver says a 03:00 payment is for today, not yesterday), **Count for arrears…** (make it pay the oldest day in arrears first, or an arrears day you pick; the rest is placed as usual), **Place automatically** (undo either), and **Remove payment** for a mistake.
+- The **payment list** further down, with MoMo or cash tags. Each payment's **⋮** menu has **Count for a day…** (make it pay a chosen day first, for example when a driver says a 03:00 payment is for today, not yesterday), **Count for arrears…** (make it pay all days in arrears first, oldest first, or one arrears day you pick; the rest goes to today, then credit), **Place automatically** (undo either), and **Remove payment** for a mistake.
 - The pencil (top right) edits the vehicle.
 
 <br clear="right">

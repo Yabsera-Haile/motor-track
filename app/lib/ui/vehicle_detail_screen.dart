@@ -87,7 +87,7 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
     await _savePaymentDay(p, dateOnly(day));
   }
 
-  /// "Count for arrears…": the oldest arrears day first, or one arrears day the team picks.
+  /// "Count for arrears…": all arrears first (oldest first), or one arrears day the team picks.
   Future<void> _pickArrears(PaymentRow p, VehicleHistory h) async {
     final messenger = ScaffoldMessenger.of(context);
     final days = arrearsDays(
@@ -124,14 +124,14 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(
-                'It pays this day first. Whatever is left goes to the other days as usual.',
+                'Whatever is left after it goes to the other days as usual.',
                 style: TextStyle(fontSize: 13, color: Palette.ink2),
               ),
             ),
             ListTile(
               leading: const Icon(Icons.history),
-              title: const Text('Oldest arrears day'),
-              subtitle: Text('Now ${shortDate(days.first)}'),
+              title: const Text('All arrears, oldest first'),
+              subtitle: Text('From ${shortDate(days.first)}, then today, then credit'),
               selected: p.forArrears && p.forDate == null,
               onTap: () => Navigator.pop(context, 'oldest'),
             ),
@@ -151,7 +151,7 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
     if (choice is DateTime) return _savePaymentDay(p, choice);
     try {
       await repo.setPaymentForArrears(p.id);
-      messenger.showSnackBar(const SnackBar(content: Text('Counts for the oldest arrears day first.')));
+      messenger.showSnackBar(const SnackBar(content: Text('Pays all arrears first, oldest first.')));
     } catch (_) {
       messenger.showSnackBar(const SnackBar(content: Text("Couldn't save. Check your connection and try again.")));
     }
@@ -762,7 +762,7 @@ class _PaymentRowTile extends StatelessWidget {
                     child: Text(
                       p.forDate != null
                           ? 'Counts for ${shortDate(p.forDate!)} first (picked by the team)'
-                          : 'Counts for the oldest arrears day first (picked by the team)',
+                          : 'Pays arrears first, oldest first (picked by the team)',
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Palette.ink),
                     ),
                   ),

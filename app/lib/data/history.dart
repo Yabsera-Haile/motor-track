@@ -82,7 +82,7 @@ class PaymentRow {
   /// The day the team picked for this payment; null when it is placed automatically.
   final DateTime? forDate;
 
-  /// "Count for arrears": the oldest day that was arrears when it was sent comes first.
+  /// "Count for arrears": every day that was arrears when it was sent comes first, oldest first.
   /// Ignored when [forDate] is set.
   final bool forArrears;
 
@@ -247,20 +247,12 @@ PaymentPreview previewPayment(
   final at = DateTime.utc(paidAt.year, paidAt.month, paidAt.day, paidAt.hour, paidAt.minute);
   final day = DateTime(paidAt.year, paidAt.month, paidAt.day);
   DateTime cutoffOf(DueRow d) => DateTime.utc(d.dueDate.year, d.dueDate.month, d.dueDate.day + 1).add(grace);
-  // "Count for arrears": the oldest unpaid day whose Day missed time had passed.
-  final oldest = forArrears && forDate == null
-      ? (open
-                .where(
-                  (d) => d.kind == 'due' && d.remaining > 0 && d.dueDate.isBefore(day) && !at.isBefore(cutoffOf(d)),
-                )
-                .toList()
-              ..sort((a, b) => a.dueDate.compareTo(b.dueDate)))
-            .firstOrNull
-      : null;
+  // "Count for arrears": every day whose Day missed time had passed comes first (oldest first, see below).
+  final arrearsFirst = forArrears && forDate == null;
   int rank(DueRow d) {
     final cutoff = cutoffOf(d);
     if (forDate != null && d.covers(forDate)) return 0;
-    if (identical(d, oldest)) return 0;
+    if (arrearsFirst && d.dueDate.isBefore(day) && !at.isBefore(cutoff)) return 0;
     if (d.dueDate.isBefore(day) && at.isBefore(cutoff)) return 1;
     if (d.covers(day)) return 2;
     if (d.dueDate.isBefore(day)) return 3;
@@ -271,7 +263,7 @@ PaymentPreview previewPayment(
     ..sort((a, b) {
       final ra = rank(a), rb = rank(b);
       if (ra != rb) return ra.compareTo(rb);
-      // Missed days newest first; everything else soonest first.
+      // Missed days newest first; everything else (arrears first included) soonest first.
       return ra == 3 ? b.dueDate.compareTo(a.dueDate) : a.dueDate.compareTo(b.dueDate);
     });
   var left = amount;
