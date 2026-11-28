@@ -2,7 +2,7 @@
 
 An internal Android app for a small motorbike rental business. Each driver pays a daily rent by MTN MoMo. Motor Track reads the M-Money SMS on the phone that receives the money, marks each driver as paid, alerts the team when someone is late or short, and reports on collections and bank deposits.
 
-**Version 0.8.0** · Android · Flutter app + free Supabase backend + Firebase push notifications
+**Version 0.8.1** · Android · Flutter app + free Supabase backend + Firebase push notifications
 
 <p>
   <img src="docs/screenshots/03-home.png" width="240" alt="Home screen: today's collection and vehicle cards">
@@ -113,7 +113,7 @@ Tap a card to open it. You see:
 - **Owes** (or **Credit** if the driver paid ahead), and since when.
 - **Record cash payment** and **Message driver** buttons.
 - A **calendar of the last 5 weeks**. Each day is coloured: green paid on time, orange paid late, red outline missed, grey rest day, outlined today. Tap a day to see what was paid for it.
-- The **payment list** further down, with MoMo or cash tags. Each payment's **⋮** menu has **Count for a day…** (make it pay a chosen day first, for example when a driver says a 03:00 payment is for today, not yesterday), **Place automatically** (undo that), and **Remove payment** for a mistake.
+- The **payment list** further down, with MoMo or cash tags. Each payment's **⋮** menu has **Count for a day…** (make it pay a chosen day first, for example when a driver says a 03:00 payment is for today, not yesterday), **Count for arrears…** (make it pay the oldest day in arrears first, or an arrears day you pick; the rest is placed as usual), **Place automatically** (undo either), and **Remove payment** for a mistake.
 - The pencil (top right) edits the vehicle.
 
 <br clear="right">
