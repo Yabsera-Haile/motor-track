@@ -224,7 +224,7 @@ class Repo extends ChangeNotifier {
       client
           .from('payments')
           .select(
-            'id, amount, paid_at, source, tx_id, held_by_member_id, recorded_by_member_id, note, for_date, '
+            'id, amount, paid_at, source, tx_id, held_by_member_id, recorded_by_member_id, note, for_date, for_arrears, '
             'allocations(amount, dues(due_date))',
           )
           .eq('vehicle_id', vehicleId)
@@ -280,14 +280,23 @@ class Repo extends ChangeNotifier {
     await load();
   }
 
-  /// Removes a payment recorded by mistake. The days it paid become open again.
   /// Makes a payment count for [day] first (null: back to automatic). The
   /// database places it again, with every later payment of that vehicle.
   Future<void> setPaymentDay(String paymentId, DateTime? day) async {
-    await client.from('payments').update({'for_date': day == null ? null : isoDate(day)}).eq('id', paymentId);
+    await client
+        .from('payments')
+        .update({'for_date': day == null ? null : isoDate(day), 'for_arrears': false})
+        .eq('id', paymentId);
     await load();
   }
 
+  /// "Count for arrears": the payment pays the oldest day that was arrears when it was sent, first.
+  Future<void> setPaymentForArrears(String paymentId) async {
+    await client.from('payments').update({'for_date': null, 'for_arrears': true}).eq('id', paymentId);
+    await load();
+  }
+
+  /// Removes a payment recorded by mistake. The days it paid become open again.
   Future<void> removePayment(String paymentId) async {
     await client.from('payments').update({'deleted_at': DateTime.now().toUtc().toIso8601String()}).eq('id', paymentId);
     await load();
@@ -369,7 +378,10 @@ class Repo extends ChangeNotifier {
   List<String> get allUsernames => {for (final v in vehicles) ...v.momoUsernames}.toList();
 
   /// Every bike's rate (per day, week or month), for the Reader's "looks like a driver" check.
-  List<int> get allRates => {for (final v in vehicles) if (v.amount > 0) v.amount}.toList();
+  List<int> get allRates => {
+    for (final v in vehicles)
+      if (v.amount > 0) v.amount,
+  }.toList();
 
   /// Saves the message format (reusing an identical one) and returns its id.
   Future<String> saveTemplate({required String sender, required String pattern, required String sample}) async {

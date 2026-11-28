@@ -67,6 +67,15 @@ void main() {
     expect(s.note, 'Also owes 6,000 from Mon 2 Nov');
   });
 
+  test('the arrears tag while today is unpaid: red at 15:00, before the 20:00 deadline', () {
+    // Mon 2 Nov became arrears at 14:00 on Tue 3; Tue itself is still open.
+    final s = describe(vehicle(), today(overdue: 6000, oldest: DateTime(2026, 11, 2)), hour: 15);
+    expect('${s.label} · ${s.detail}', 'Not paid yet · 0 of 6,000');
+    expect(s.note, 'Also owes 6,000 from Mon 2 Nov');
+    expect([s.tone, s.noteTone], [Tone.bad, Tone.bad]);
+    expect(describe(vehicle(), today(), hour: 15).tone, Tone.mute, reason: 'without arrears it stays grey until 20:00');
+  });
+
   test('not paid yet, nothing older: neutral until the deadline', () {
     final s = describe(vehicle(), today());
     expect(s.tone, Tone.mute);

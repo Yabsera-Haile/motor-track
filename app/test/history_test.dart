@@ -69,6 +69,63 @@ void main() {
     test('what is left after every unpaid day is credit', () {
       expect(previewPayment(open, 27000, paidAt: DateTime(2026, 11, 3, 20)).credit, 3000);
     });
+
+    test('Count for arrears: the oldest arrears day first, then the usual order', () {
+      final p = previewPayment(open, 12000, paidAt: DateTime(2026, 11, 3, 20), forArrears: true);
+      expect(days(p), [(30, 6000), (3, 6000), (2, 0), (31, 0)]);
+    });
+
+    test('Count for arrears skips yesterday while it is still in its grace window', () {
+      // 03:00 on Tue: Mon is not arrears until 07:00, so Fri 30 (oldest arrears) goes first.
+      final p = previewPayment(open, 6000, paidAt: DateTime(2026, 11, 3, 3), forArrears: true);
+      expect(days(p), [(30, 6000), (2, 0), (3, 0), (31, 0)]);
+    });
+
+    test('a picked day wins over Count for arrears', () {
+      final p = previewPayment(
+        open,
+        6000,
+        paidAt: DateTime(2026, 11, 3, 20),
+        forArrears: true,
+        forDate: DateTime(2026, 10, 31),
+      );
+      expect(days(p).first, (31, 6000));
+    });
+  });
+
+  group('the days Count for arrears offers', () {
+    // Sent Tue 3 Nov 20:00; Day missed time 14:00 the next day.
+    const grace = Duration(hours: 14);
+    final dues = [
+      due(DateTime(2026, 10, 30), DueStatus.unpaid),
+      due(DateTime(2026, 10, 31), DueStatus.late, paid: 6000),
+      due(DateTime(2026, 11, 1), DueStatus.late, paid: 6000),
+      due(DateTime(2026, 11, 2), DueStatus.unpaid),
+      due(DateTime(2026, 11, 3), DueStatus.open),
+    ];
+
+    test('unpaid days whose 14:00 had passed, and days this payment pays; oldest first', () {
+      // Sun 1 Nov was paid by this very payment, so it can still be chosen.
+      final p = payment(6000, DateTime.utc(2026, 11, 3, 18), [(DateTime(2026, 11, 1), 6000)]);
+      expect(arrearsDays(p, dues, paidAtKigali: DateTime(2026, 11, 3, 20), grace: grace), [
+        DateTime(2026, 10, 30),
+        DateTime(2026, 11, 1),
+        DateTime(2026, 11, 2),
+      ]);
+    });
+
+    test('not yesterday before its Day missed time, nor the day it was sent', () {
+      final p = payment(6000, DateTime.utc(2026, 11, 3, 8), const []);
+      expect(arrearsDays(p, dues, paidAtKigali: DateTime(2026, 11, 3, 10), grace: grace), [DateTime(2026, 10, 30)]);
+    });
+
+    test('exactly 14:00:00 already counts as arrears', () {
+      final p = payment(6000, DateTime.utc(2026, 11, 3, 12), const []);
+      expect(arrearsDays(p, dues, paidAtKigali: DateTime(2026, 11, 3, 14), grace: grace), [
+        DateTime(2026, 10, 30),
+        DateTime(2026, 11, 2),
+      ]);
+    });
   });
 
   test('cover text names the days a payment paid', () {
