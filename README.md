@@ -349,7 +349,7 @@ This runs the app against a **local** copy of the backend with sample data, so y
 ### What you need
 
 - **Git**
-- **Flutter 3.32** (stable, with Dart 3.8): https://docs.flutter.dev/get-started/install. Run `flutter doctor` and fix what it flags.
+- **Flutter 3.41.7** (stable), pinned in [.fvmrc](.fvmrc): https://docs.flutter.dev/get-started/install, or `fvm use` if you have [FVM](https://fvm.app). Other versions may rewrite `app/android` or `pubspec.lock` on build. Run `flutter doctor` and fix what it flags. The app needs Android 7 or newer (Flutter 3.41 requires it).
 - **Android Studio**, for the Android SDK and an emulator (or an Android phone with USB debugging on)
 - **Docker Desktop**, running (the local backend runs in Docker)
 - **Node.js**, for `npx` (the Supabase CLI runs through it, nothing to install)
@@ -430,6 +430,8 @@ App logic:
 ```bash
 cd app && flutter test
 ```
+
+GitHub runs these and `flutter analyze` with the Flutter version in `.fvmrc` on every pull request that changes `app/`; see [.github/workflows/app-tests.yml](.github/workflows/app-tests.yml).
 
 ---
 
