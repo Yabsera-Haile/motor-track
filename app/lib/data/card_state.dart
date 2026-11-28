@@ -20,9 +20,29 @@ class CardState {
 
 /// [now] is Kigali wall-clock time (as kigaliNow() gives it); only its
 /// date and clock fields are used to decide whether the deadline has passed.
-CardState describeCard(Vehicle v, VehicleToday? t, {required String deadline, DateTime? today, DateTime? now}) {
+/// [grace] is the Day missed time after midnight (TeamSettings.grace): until
+/// then an unpaid yesterday is late but not arrears yet, so it shows in amber.
+CardState describeCard(
+  Vehicle v,
+  VehicleToday? t, {
+  required String deadline,
+  DateTime? today,
+  DateTime? now,
+  Duration grace = const Duration(hours: 7),
+}) {
   today ??= kigaliToday();
   now ??= kigaliNow();
+  // Compare clock readings, not moments: kigaliNow() is a UTC DateTime that
+  // reads as Kigali time, while dates are plain local dates. Building both
+  // the same way keeps the phone's own time zone out of it.
+  final nowAt = DateTime.utc(now.year, now.month, now.day, now.hour, now.minute, now.second);
+  final cutoff = DateTime.utc(today.year, today.month, today.day).add(grace);
+  // All that is owed is yesterday's, and its Day missed time hasn't come: late, not arrears.
+  final yesterday = DateTime(today.year, today.month, today.day - 1);
+  final inGrace = t != null && t.overdue > 0 && t.oldestUnpaid == yesterday && nowAt.isBefore(cutoff);
+  final owesTone = inGrace ? Tone.warn : Tone.bad;
+  final dueByCutoff =
+      ' · due by ${cutoff.hour.toString().padLeft(2, '0')}:${cutoff.minute.toString().padLeft(2, '0')} (late)';
   if (!v.isActive) {
     return const CardState(
       CardKind.inactive,
@@ -39,16 +59,18 @@ CardState describeCard(Vehicle v, VehicleToday? t, {required String deadline, Da
         CardKind.unpaid,
         'Owes',
         rwf(t.overdue),
-        'Unpaid since ${shortDate(t.oldestUnpaid!)}',
-        Tone.bad,
-        Tone.bad,
+        inGrace ? '${shortDate(t.oldestUnpaid!)}$dueByCutoff' : 'Unpaid since ${shortDate(t.oldestUnpaid!)}',
+        owesTone,
+        owesTone,
       );
     }
     final starts = v.startDate.isAfter(today) ? 'starts ${shortDate(v.startDate)}' : 'nothing due now';
     return CardState(CardKind.nothingDue, 'Nothing due', starts, 'Nothing owed', Tone.mute, Tone.mute);
   }
 
-  final owes = t.overdue > 0 ? 'Also owes ${rwf(t.overdue)} from ${shortDate(t.oldestUnpaid!)}' : null;
+  final owes = t.overdue > 0
+      ? 'Also owes ${rwf(t.overdue)} from ${shortDate(t.oldestUnpaid!)}${inGrace ? dueByCutoff : ''}'
+      : null;
 
   if (t.currentKind == 'rest') {
     if (owes != null) {
@@ -56,9 +78,9 @@ CardState describeCard(Vehicle v, VehicleToday? t, {required String deadline, Da
         CardKind.unpaid,
         'Rest day',
         'owes ${rwf(t.overdue)}',
-        'Unpaid since ${shortDate(t.oldestUnpaid!)}',
-        Tone.bad,
-        Tone.bad,
+        inGrace ? '${shortDate(t.oldestUnpaid!)}$dueByCutoff' : 'Unpaid since ${shortDate(t.oldestUnpaid!)}',
+        owesTone,
+        owesTone,
       );
     }
     return CardState(
@@ -95,30 +117,27 @@ CardState describeCard(Vehicle v, VehicleToday? t, {required String deadline, Da
       detail,
       owes ?? wentToOlder ?? '${rwf(leftNow)} left to pay ${v.periodWord}',
       Tone.warn,
-      owes != null ? Tone.bad : Tone.warn,
+      owes != null ? owesTone : Tone.warn,
     );
   }
 
   final [h, m] = deadline.split(':').map(int.parse).toList();
   final dueDay = t.currentDueDate!;
-  // Compare clock readings, not moments: kigaliNow() is a UTC DateTime that
-  // reads as Kigali time, while dueDay is a plain local date. Building both
-  // the same way keeps the phone's own time zone out of it.
-  final nowAt = DateTime.utc(now.year, now.month, now.day, now.hour, now.minute, now.second);
   final late = !nowAt.isBefore(DateTime.utc(dueDay.year, dueDay.month, dueDay.day, h, m));
   final dueLine = late
       ? 'Not paid by $deadline'
       : v.frequency == Frequency.daily
       ? 'Due by $deadline'
       : 'Due ${shortDate(dueDay)} by $deadline';
-  // Grey until the deadline; red once it has passed or older days are unpaid.
-  final tone = owes != null || late ? Tone.bad : Tone.mute;
+  // Grey until the deadline; red once it has passed or there are arrears.
+  // Yesterday still before its Day missed time is amber.
+  final tone = late ? Tone.bad : (owes != null ? owesTone : Tone.mute);
   final note = wentToOlder == null
       ? owes ?? dueLine
       : owes == null
       ? wentToOlder
       : '$wentToOlder. $owes';
-  return CardState(CardKind.unpaid, 'Not paid yet', detail, note, tone, tone);
+  return CardState(CardKind.unpaid, 'Not paid yet', detail, note, tone, owes != null ? owesTone : tone);
 }
 
 /// One square in the "last 7 days" strip.

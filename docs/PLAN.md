@@ -91,13 +91,13 @@ A *due* is one amount a vehicle owes for one period.
 ### 4.2 Paying off dues (closest day first)
 For each vehicle, payments are applied in time order. Each payment fills unpaid days in this order, until it is used up:
 
-1. **The day the team picked** for it, if any (vehicle page → payment → *Count for a day…*, or *Count for arrears…* → a day). Or, with *Count for arrears…* → *Oldest arrears day*: the oldest day that was already arrears when the payment was sent. Only that one day jumps the queue; the rest of the money goes on through the steps below.
+1. **The day the team picked** for it, if any (vehicle page → payment → *Count for a day…*, or *Count for arrears…* → a day). Or, with *Count for arrears…* → *All arrears, oldest first*: every day that was already arrears when the payment was sent, oldest first. The rest of the money goes on through the steps below (today, then credit).
 2. **Yesterday**, if the payment was sent before yesterday's **Day missed time** (Settings, e.g. 03:00 or 07:00 next day). This is the grace window: yesterday counts as paid late, not missed.
 3. **The day it was sent.**
 4. **Older unpaid days, newest first.**
 5. **Future days, soonest first**, as credit (rest days are skipped, since nothing is due on them). Credit pays future dues automatically when they're created.
 
-A day is paid **on time** if it is paid in full before midnight at its end, and **late** after that. It becomes **arrears** at its Day missed time (the team uses 14:00 the next day): until then it shows as still open, and at that moment the Day missed alert is sent. The Day missed time itself already counts as arrears: a payment sent at exactly 14:00:00 gets no grace window (it pays today, and yesterday stays in arrears), the day's status turns at 14:00:00, and the alert can fire then. The 20:00 deadline is separate: it only decides when the "not paid yet" alert goes out, never whether a day is late. This is recalculated from scratch whenever a payment is added, edited, deleted or given a day, a due is created, or the Day missed time changes. With this little data, that takes milliseconds and keeps things correct.
+A day is paid **on time** if it is paid in full before midnight at its end, and **late** after that. On the Home card, an unpaid yesterday shows in amber as "due by 14:00 (late)" until its Day missed time, and in red from then on. It becomes **arrears** at its Day missed time (the team uses 14:00 the next day): until then it shows as still open, and at that moment the Day missed alert is sent. The Day missed time itself already counts as arrears: a payment sent at exactly 14:00:00 gets no grace window (it pays today, and yesterday stays in arrears), the day's status turns at 14:00:00, and the alert can fire then. The 20:00 deadline is separate: it only decides when the "not paid yet" alert goes out, never whether a day is late. This is recalculated from scratch whenever a payment is added, edited, deleted or given a day, a due is created, or the Day missed time changes. With this little data, that takes milliseconds and keeps things correct.
 
 | # | Sent | Amount | Situation | Result |
 |---|---|---|---|---|
@@ -119,7 +119,7 @@ A day is paid **on time** if it is paid in full before midnight at its end, and 
 | 15 | 20:00 | 12k | Today unpaid, arrears on D-3 and D-5 | Today paid, then D-3 (newest first); D-5 next |
 | 16 | 20:00 | 12k | Today unpaid, 6k arrears | Today and the arrears paid; no credit |
 | 17 | 20:00 | 42k | Today paid, nothing owed | 42k credit, which pays the next 7 days on time |
-| 18 | 20:00 | 12k, *Count for arrears* | Today unpaid, arrears on D-3 and D-5 | D-5 (oldest) first, then today; D-3 still owed |
+| 18 | 20:00 | 12k, *Count for arrears* | Today unpaid, arrears on D-3 and D-5 | D-5 and D-3 cleared (oldest first); today still pending |
 
 Rows 1–12 (with a 14:00 Day missed time) are tested in `supabase/tests/database/closest_day.test.sql`, rows 13–18 and *Count for arrears* in `arrears.test.sql`.
 
