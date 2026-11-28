@@ -423,6 +423,8 @@ Database rules (needs the local backend running):
 npx supabase@3.0.0 test db
 ```
 
+GitHub runs the same tests on every pull request that changes `supabase/` (and on pushes to `main`); see [.github/workflows/db-tests.yml](.github/workflows/db-tests.yml).
+
 App logic:
 
 ```bash
