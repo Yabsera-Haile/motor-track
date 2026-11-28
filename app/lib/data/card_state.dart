@@ -140,6 +140,10 @@ CardState describeCard(
   return CardState(CardKind.unpaid, 'Not paid yet', detail, note, tone, owes != null ? owesTone : tone);
 }
 
+/// A bike on the Home "Not paid" list: switched on, and today unpaid or only partly paid.
+/// Its card shows a Call button.
+bool isNotPaidYet(Vehicle v, CardKind kind) => v.isActive && (kind == CardKind.unpaid || kind == CardKind.partial);
+
 /// One square in the "last 7 days" strip.
 enum DayCell { ok, late, part, miss, rest, due, none, future }
 

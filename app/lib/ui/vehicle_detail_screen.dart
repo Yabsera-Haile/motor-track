@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import '../data/card_state.dart';
 import '../data/history.dart';
 import '../data/models.dart';
+import '../data/phone.dart';
 import '../data/repo.dart';
 import '../format.dart';
 import '../theme.dart';
+import 'call_driver.dart';
 import 'home_screen.dart' show confirmDelete;
 import 'message_driver_sheet.dart';
 import 'record_payment_sheet.dart';
@@ -86,6 +88,12 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
     if (day == null || !mounted) return;
     await _savePaymentDay(p, dateOnly(day));
   }
+
+  void _edit(Vehicle v) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => VehicleFormScreen(repo: repo, vehicle: v),
+    ),
+  );
 
   /// "Count for arrears…": all arrears first (oldest first), or one arrears day the team picks.
   Future<void> _pickArrears(PaymentRow p, VehicleHistory h) async {
@@ -189,15 +197,7 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
         appBar: AppBar(
           title: PlateChip(v.plate),
           actions: [
-            IconButton(
-              tooltip: 'Edit vehicle',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => VehicleFormScreen(repo: repo, vehicle: v),
-                ),
-              ),
-            ),
+            IconButton(tooltip: 'Edit vehicle', icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(v)),
             PopupMenuButton<String>(
               tooltip: 'More',
               onSelected: (_) => confirmDelete(context, repo, v),
@@ -226,6 +226,7 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
                 deadline: repo.settings.deadline,
                 onRecord: () => showRecordPayment(context, repo, v),
                 onMessage: () => showMessageDriver(context, repo, v),
+                onCall: () => callDriver(context, v, onEdit: () => _edit(v)),
               ),
               const SizedBox(height: 12),
               FutureBuilder<VehicleHistory>(
@@ -294,7 +295,7 @@ class _Header extends StatelessWidget {
         Text(v.driverName, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         Text(
-          '${v.phone} · since ${shortDate(v.startDate)} ${v.startDate.year}',
+          '${v.phone.trim().isEmpty ? 'No phone number' : displayPhone(v.phone)} · since ${shortDate(v.startDate)} ${v.startDate.year}',
           style: const TextStyle(fontSize: 14, color: Palette.ink2),
         ),
         const SizedBox(height: 12),
@@ -337,12 +338,14 @@ class _OwesCard extends StatelessWidget {
     required this.deadline,
     required this.onRecord,
     required this.onMessage,
+    required this.onCall,
   });
   final Vehicle vehicle;
   final VehicleToday? today;
   final String deadline;
   final VoidCallback onRecord;
   final VoidCallback onMessage;
+  final VoidCallback onCall;
 
   @override
   Widget build(BuildContext context) {
@@ -406,10 +409,18 @@ class _OwesCard extends StatelessWidget {
               label: const Text('Record cash payment'),
             ),
             const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: onMessage,
-              icon: const Icon(Icons.sms_outlined, size: 20),
-              label: const Text('Message driver'),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onMessage,
+                    icon: const Icon(Icons.sms_outlined, size: 20),
+                    label: const Text('Message driver'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                CallButton(onPressed: onCall),
+              ],
             ),
           ],
         ),
