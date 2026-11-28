@@ -2,7 +2,7 @@
 
 An internal Android app for a small motorbike rental business. Each driver pays a daily rent by MTN MoMo. Motor Track reads the M-Money SMS on the phone that receives the money, marks each driver as paid, alerts the team when someone is late or short, and reports on collections and bank deposits.
 
-**Version 0.8.2** · Android · Flutter app + free Supabase backend + Firebase push notifications
+**Version 0.8.3** · Android · Flutter app + free Supabase backend + Firebase push notifications
 
 <p>
   <img src="docs/screenshots/03-home.png" width="240" alt="Home screen: today's collection and vehicle cards">
@@ -114,7 +114,8 @@ Tap a card to open it. You see:
 - **Record cash payment**, **Message driver** and **Call** buttons.
 - A **calendar of the last 5 weeks**. Each day is coloured: green paid on time, orange paid late, red outline missed, grey rest day, outlined today. Tap a day to see what was paid for it.
 - The **payment list** further down, with MoMo or cash tags. Each payment's **⋮** menu has **Count for a day…** (make it pay a chosen day first, for example when a driver says a 03:00 payment is for today, not yesterday), **Count for arrears…** (make it pay all days in arrears first, oldest first, or one arrears day you pick; the rest goes to today, then credit), **Place automatically** (undo either), and **Remove payment** for a mistake.
-- The pencil (top right) edits the vehicle.
+- The pencil (top right) edits the vehicle. The **⋮** next to it has **Excuse days…** for the owner (see below).
+- **Excused days** (owner only): pick one day or a range, past or future, a reason (Sick, Bike repair, Accident, Family emergency, Other) and an optional note. Those days owe nothing: never late or missed, and no "not paid" alerts. Money already paid on them goes to the next days owed. The calendar and card show **Excused · Sick**. Tap an excused day to **Undo excuse**; the **Excused days** list below the calendar keeps who, when and why. For a bike **On an ownership plan** (a switch in the vehicle form, owner only), a day can be **Postponed** instead: still owed at the end of the plan. Reports count forgiven and postponed days apart.
 
 <br clear="right">
 

@@ -1,9 +1,10 @@
 import '../format.dart';
+import 'excuses.dart';
 import 'models.dart';
 
 enum Tone { ok, warn, bad, mute }
 
-enum CardKind { paid, partial, unpaid, rest, nothingDue, inactive }
+enum CardKind { paid, partial, unpaid, rest, excused, nothingDue, inactive }
 
 /// What a vehicle card says right now: the pill ("Partial · 3,000 of 6,000")
 /// and the line under it ("3,000 left to pay today").
@@ -71,6 +72,20 @@ CardState describeCard(
   final owes = t.overdue > 0
       ? 'Also owes ${rwf(t.overdue)} from ${shortDate(t.oldestUnpaid!)}${inGrace ? dueByCutoff : ''}'
       : null;
+
+  // Excused by the owner: owes nothing today. Older arrears still show.
+  if (t.currentKind == 'excused') {
+    final kind = ExcuseKind.fromDb(t.currentExcuseKind);
+    return CardState(
+      CardKind.excused,
+      'Excused',
+      ExcuseReason.fromDb(t.currentExcuseReason).label,
+      owes ??
+          (kind == ExcuseKind.postponed ? 'Postponed: owed at the end of the ownership plan' : 'Nothing owed today'),
+      Tone.mute,
+      owes != null ? owesTone : Tone.mute,
+    );
+  }
 
   if (t.currentKind == 'rest') {
     if (owes != null) {
@@ -145,7 +160,7 @@ CardState describeCard(
 bool isNotPaidYet(Vehicle v, CardKind kind) => v.isActive && (kind == CardKind.unpaid || kind == CardKind.partial);
 
 /// One square in the "last 7 days" strip.
-enum DayCell { ok, late, part, miss, rest, due, none, future }
+enum DayCell { ok, late, part, miss, rest, excused, due, none, future }
 
 List<DayCell> lastSevenDays(List<DueDay> dues, DateTime today) {
   final byDate = {for (final d in dues) d.dueDate: d.status};
@@ -158,6 +173,7 @@ List<DayCell> lastSevenDays(List<DueDay> dues, DateTime today) {
       DueStatus.unpaid => DayCell.miss,
       DueStatus.open => DayCell.due,
       DueStatus.rest => DayCell.rest,
+      DueStatus.excused => DayCell.excused,
       null => DayCell.none,
     };
   });

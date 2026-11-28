@@ -23,6 +23,9 @@ abstract final class Palette {
   static const missFill = Color(0xFFFBD5D1);
   static const missLine = Color(0xFFD92D20);
   static const rest = Color(0xFFE3E6EA);
+  // Excused days: owe nothing, by the owner's decision.
+  static const excused = Color(0xFFE5E9FB);
+  static const excusedInk = Color(0xFF3346A8);
   static const muteBg = Color(0xFFEEF0F3);
   static const blue = Color(0xFF2F54EB);
   static const switchOff = Color(0xFFC2C8D0);

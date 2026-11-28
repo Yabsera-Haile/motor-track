@@ -7,6 +7,7 @@ import '../format.dart';
 import '../prefs.dart';
 import '../push/push_service.dart';
 import '../reader/reader_service.dart';
+import 'excuses.dart';
 import 'history.dart';
 import 'messages.dart';
 import 'models.dart';
@@ -15,10 +16,16 @@ import 'report.dart';
 export 'history.dart' show DueRow, PaymentRow, PaymentSource;
 
 class VehicleHistory {
-  const VehicleHistory({required this.dues, required this.open, required this.payments});
+  const VehicleHistory({required this.dues, required this.open, required this.payments, this.excuses = const []});
   final Map<DateTime, DueRow> dues;
   final List<DueRow> open;
   final List<PaymentRow> payments;
+
+  /// The excused-days log, newest first (undone ones too).
+  final List<ExcusedDay> excuses;
+
+  /// The live excuse for [day], if any.
+  ExcusedDay? excuseOn(DateTime day) => excuses.where((e) => e.live && e.day == day).firstOrNull;
 }
 
 /// Everything the screens read and write. Holds the team's data in memory and
@@ -147,6 +154,7 @@ class Repo extends ChangeNotifier {
       'devices',
       'settings',
       'message_templates',
+      'excused_days',
     ]) {
       channel = channel.onPostgresChanges(
         event: PostgresChangeEvent.all,
@@ -169,6 +177,41 @@ class Repo extends ChangeNotifier {
     if (checks.isEmpty) return null;
     final latest = checks.reduce((a, b) => a.isAfter(b) ? a : b);
     return DateTime.now().difference(latest).inMinutes;
+  }
+
+  /// This phone's member is the team's owner (excused days, ownership plans).
+  bool get isOwner => (members.where((m) => m.id == me?.id).firstOrNull ?? me)?.isOwner ?? false;
+
+  /// Excuses [from]..[to] for [vehicleId]. Returns the database's answer:
+  /// status ok (with excused and skipped counts), not_owner, daily_only, not_on_plan, invalid or not_found.
+  Future<Map<String, dynamic>> excuseDays(
+    String vehicleId, {
+    required DateTime from,
+    required DateTime to,
+    required ExcuseReason reason,
+    ExcuseKind kind = ExcuseKind.forgiven,
+    String? note,
+  }) async {
+    final res = await client.rpc(
+      'excuse_days',
+      params: {
+        'p_vehicle_id': vehicleId,
+        'p_from': isoDate(from),
+        'p_to': isoDate(to),
+        'p_reason': reason.db,
+        'p_kind': kind.db,
+        'p_note': (note ?? '').trim().isEmpty ? null : note!.trim(),
+      },
+    );
+    await load();
+    return (res as Map).cast<String, dynamic>();
+  }
+
+  /// Undoes one excused day: it owes its amount again. Returns ok, not_owner or not_found.
+  Future<String> undoExcuse(String excuseId) async {
+    final res = await client.rpc('undo_excuse', params: {'p_excuse_id': excuseId});
+    await load();
+    return (res as Map)['status'] as String? ?? 'unknown';
   }
 
   Future<void> saveVehicle(VehicleDraft d, {String? id}) async {
@@ -231,11 +274,18 @@ class Repo extends ChangeNotifier {
           .isFilter('deleted_at', null)
           .order('paid_at', ascending: false)
           .limit(60),
+      client
+          .from('excused_days')
+          .select(ExcusedDay.columns)
+          .eq('vehicle_id', vehicleId)
+          .order('created_at', ascending: false)
+          .limit(200),
     ]);
     return VehicleHistory(
       dues: {for (final r in results[0] as List) parseDate(r['due_date'] as String): DueRow.fromRow(r)},
       open: (results[1] as List).map((r) => DueRow.fromRow(r)).toList(),
       payments: (results[2] as List).map((r) => PaymentRow.fromRow(r)).toList(),
+      excuses: (results[3] as List).map((r) => ExcusedDay.fromRow(r)).toList(),
     );
   }
 
@@ -603,6 +653,7 @@ class Repo extends ChangeNotifier {
     'rest_weekdays': v.restWeekdays,
     'start_date': isoDate(v.startDate),
     'is_active': v.isActive,
+    'on_ownership_plan': v.onOwnershipPlan,
   };
 
   @override
@@ -625,6 +676,7 @@ class VehicleDraft {
     required this.restWeekdays,
     required this.startDate,
     required this.isActive,
+    this.onOwnershipPlan,
   });
 
   final String driverName;
@@ -638,6 +690,9 @@ class VehicleDraft {
   final DateTime startDate;
   final bool isActive;
 
+  /// Null: leave as it is.
+  final bool? onOwnershipPlan;
+
   Map<String, dynamic> toRow() => {
     'driver_name': driverName,
     'plate': plate,
@@ -649,6 +704,8 @@ class VehicleDraft {
     'rest_weekdays': frequency == Frequency.daily ? restWeekdays : <int>[],
     'start_date': isoDate(startDate),
     'is_active': isActive,
+    // Only sent when the owner set it (the database refuses it from anyone else).
+    'on_ownership_plan': ?onOwnershipPlan,
   };
 }
 

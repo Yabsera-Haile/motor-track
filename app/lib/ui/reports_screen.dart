@@ -365,6 +365,8 @@ class _CollectionsView extends StatelessWidget {
             color: r.owedNow > 0 ? Palette.bad : null,
           ),
           _Kpi('Rest days', '${r.rest}', sub: 'no payment expected'),
+          _Kpi('Excused, forgiven', '${r.forgiven}', sub: 'days not charged'),
+          _Kpi('Excused, postponed', '${r.postponed}', sub: 'owed at the end of an ownership plan'),
         ]),
         const SizedBox(height: 10),
         _Note(
@@ -586,6 +588,7 @@ class _Calendar extends StatelessWidget {
     (DayCell.miss, 'Unpaid'),
     (DayCell.due, 'Due, not yet paid'),
     (DayCell.rest, 'Rest day'),
+    (DayCell.excused, 'Excused'),
     (DayCell.none, 'Nothing due'),
   ];
 

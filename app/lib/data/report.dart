@@ -153,6 +153,7 @@ class ReportDue {
     required this.amountDue,
     required this.status,
     this.paidByCutoff = 0,
+    this.excuseKind,
   });
 
   final String vehicleId;
@@ -160,11 +161,14 @@ class ReportDue {
   final int amountDue;
   final DueStatus status;
 
+  /// forgiven or postponed, for an excused day.
+  final String? excuseKind;
+
   /// Money the driver sent during this due's period, wherever it went.
   /// What reached this day from payments sent before its Day missed time.
   final int paidByCutoff;
 
-  static const columns = 'vehicle_id, due_date, amount_due, status, paid_by_cutoff';
+  static const columns = 'vehicle_id, due_date, amount_due, status, paid_by_cutoff, excuse_kind';
 
   factory ReportDue.fromRow(Map<String, dynamic> r) => ReportDue(
     vehicleId: r['vehicle_id'] as String,
@@ -172,15 +176,22 @@ class ReportDue {
     amountDue: (r['amount_due'] as num).toInt(),
     status: dueStatusFromDb(r['status'] as String),
     paidByCutoff: (r['paid_by_cutoff'] as num).toInt(),
+    excuseKind: r['excuse_kind'] as String?,
   );
 
   bool get isRest => status == DueStatus.rest;
+
+  /// Excused by the owner: owes nothing, never missed or late.
+  bool get isExcused => status == DueStatus.excused;
+  bool get isPostponed => isExcused && excuseKind == 'postponed';
+  bool get isForgiven => isExcused && !isPostponed;
 
   /// The day is over, it wasn't covered in time, and nothing reached it before
   /// its Day missed time. Days paid ahead by credit, or by money sent the next
   /// morning before that time, don't count.
   bool get missed =>
       !isRest &&
+      !isExcused &&
       paidByCutoff == 0 &&
       (status == DueStatus.late || status == DueStatus.partial || status == DueStatus.unpaid);
 
@@ -238,6 +249,10 @@ class VehicleTotals {
   int late = 0;
   int rest = 0;
 
+  /// Excused days, counted apart: forgiven (not charged) and postponed (owed at the end of an ownership plan).
+  int forgiven = 0;
+  int postponed = 0;
+
   int? get rate => percent(collected, expected);
 }
 
@@ -286,6 +301,8 @@ class CollectionsReport {
   int get missed => rows.fold(0, (t, r) => t + r.missed);
   int get late => rows.fold(0, (t, r) => t + r.late);
   int get rest => rows.fold(0, (t, r) => t + r.rest);
+  int get forgiven => rows.fold(0, (t, r) => t + r.forgiven);
+  int get postponed => rows.fold(0, (t, r) => t + r.postponed);
   int? get rate => percent(collected, expected);
 
   /// The calendar is only readable for up to about two months.
@@ -334,6 +351,10 @@ class CollectionsReport {
       if (r == null) continue;
       if (d.isRest) {
         r.rest++;
+      } else if (d.isPostponed) {
+        r.postponed++;
+      } else if (d.isForgiven) {
+        r.forgiven++;
       } else {
         r.expected += d.amountDue;
       }

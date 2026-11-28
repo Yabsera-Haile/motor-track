@@ -34,6 +34,7 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
   late DateTime _start = widget.vehicle?.startDate ?? kigaliToday();
   late DateTime? _firstDue = widget.vehicle?.firstDueDate;
   late bool _active = widget.vehicle?.isActive ?? true;
+  late bool _onPlan = widget.vehicle?.onOwnershipPlan ?? false;
   bool _saving = false;
   String? _usernameError;
 
@@ -86,6 +87,8 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
           restWeekdays: _hasRest ? (_rest.toList()..sort()) : const [],
           startDate: _start,
           isActive: _active,
+          // Only the owner may change it; others leave it as it is.
+          onOwnershipPlan: widget.repo.isOwner ? _onPlan : null,
         ),
         id: widget.vehicle?.id,
       );
@@ -293,6 +296,17 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
                   subtitle: const Text('Expect payments and send alerts'),
                   value: _active,
                   onChanged: (on) => setState(() => _active = on),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('On an ownership plan', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: Text(
+                    widget.repo.isOwner
+                        ? 'The driver is buying the bike. Excused days can then be postponed to the end of the plan.'
+                        : 'Only the owner can change this.',
+                  ),
+                  value: _onPlan,
+                  onChanged: widget.repo.isOwner ? (on) => setState(() => _onPlan = on) : null,
                 ),
               ],
             ),
