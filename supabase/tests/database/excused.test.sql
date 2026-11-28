@@ -149,6 +149,10 @@ select is((select count(*)::int from public.dues where vehicle_id = pg_temp.v(1)
 set local app.now = '2026-11-18 20:00+02';
 select pg_temp.pay(1, 6000, '2026-11-18 20:00+02');
 select pg_temp.pay(6, 6000, '2026-11-18 20:00+02');
+-- The morning tick creates Thu 19's dues before its deadline, as cron does (only those alert).
+set local app.now = '2026-11-19 08:00+02';
+select private.tick();
+select is((pg_temp.due(1, '2026-11-19')).status, 'excused', 'the excused day arrives as excused in the morning');
 set local app.now = '2026-11-19 20:05+02';
 select private.tick();
 select is((pg_temp.due(1, '2026-11-19')).status, 'excused', 'the day arrives excused');
