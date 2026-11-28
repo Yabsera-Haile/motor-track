@@ -2,7 +2,7 @@
 
 An internal Android app for a small motorbike rental business. Each driver pays a daily rent by MTN MoMo. Motor Track reads the M-Money SMS on the phone that receives the money, marks each driver as paid, alerts the team when someone is late or short, and reports on collections and bank deposits.
 
-**Version 0.8.1** · Android · Flutter app + free Supabase backend + Firebase push notifications
+**Version 0.8.2** · Android · Flutter app + free Supabase backend + Firebase push notifications
 
 <p>
   <img src="docs/screenshots/03-home.png" width="240" alt="Home screen: today's collection and vehicle cards">
@@ -98,7 +98,7 @@ There is no password or account. The team code is the key, so share it only with
   | **Inactive** | The vehicle is switched off |
 
   A red line such as **Also owes 6,000 from Wed 4 Nov** shows older debt. If today's money all went to older days, the card says so. The row of squares is the **last 7 days** (green on time, orange late or partial, red missed, grey rest day).
-- The **switch** turns a vehicle on or off. The **⋮** menu has Record cash payment, Message driver, Edit and Delete.
+- The **switch** turns a vehicle on or off. The **⋮** menu has Record cash payment, Message driver, Call, Edit and Delete. On the **Not paid** list, each card also has a **phone** button to call the driver straight away.
 - **+ Add vehicle** at the bottom right.
 
 <br clear="right">
@@ -111,7 +111,7 @@ Tap a card to open it. You see:
 
 - The driver's phone, start date and **MoMo usernames** (the names the Reader looks for).
 - **Owes** (or **Credit** if the driver paid ahead), and since when.
-- **Record cash payment** and **Message driver** buttons.
+- **Record cash payment**, **Message driver** and **Call** buttons.
 - A **calendar of the last 5 weeks**. Each day is coloured: green paid on time, orange paid late, red outline missed, grey rest day, outlined today. Tap a day to see what was paid for it.
 - The **payment list** further down, with MoMo or cash tags. Each payment's **⋮** menu has **Count for a day…** (make it pay a chosen day first, for example when a driver says a 03:00 payment is for today, not yesterday), **Count for arrears…** (make it pay all days in arrears first, oldest first, or one arrears day you pick; the rest goes to today, then credit), **Place automatically** (undo either), and **Remove payment** for a mistake.
 - The pencil (top right) edits the vehicle.
@@ -173,6 +173,8 @@ Alerts arrive as phone notifications on every team member's phone and are kept i
 | **Reader offline** | If the MoMo phone hasn't checked its SMS for 6 hours (daytime only) |
 
 An alert clears itself once the day is paid. If you move the deadline in Settings to a time that hasn't come yet, today's alert waits for the new time.
+
+**Call** (next to Message driver on an alert, a card's menu and the vehicle page, and on each card of the Not paid list) opens the phone app with the driver's number filled in. Nothing is dialled until you tap call there. If a bike has no number, or only part of one, the app says so and offers **Edit**. Numbers are saved as +250 … (type them any way: 0788 123 456 works).
 
 **Message driver** (on an alert, a card's menu, or the vehicle page) opens a ready-made message:
 

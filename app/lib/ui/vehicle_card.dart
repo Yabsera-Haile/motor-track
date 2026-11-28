@@ -15,6 +15,7 @@ class VehicleCard extends StatelessWidget {
     required this.onToggle,
     required this.onRecordPayment,
     required this.onMessage,
+    required this.onCall,
     required this.onEdit,
     required this.onDelete,
   });
@@ -27,6 +28,7 @@ class VehicleCard extends StatelessWidget {
   final ValueChanged<bool> onToggle;
   final VoidCallback onRecordPayment;
   final VoidCallback onMessage;
+  final VoidCallback onCall;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -82,12 +84,14 @@ class VehicleCard extends StatelessWidget {
                   onSelected: (a) => switch (a) {
                     'pay' => onRecordPayment(),
                     'message' => onMessage(),
+                    'call' => onCall(),
                     'edit' => onEdit(),
                     _ => onDelete(),
                   },
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: 'pay', child: Text('Record cash payment')),
                     PopupMenuItem(value: 'message', child: Text('Message driver')),
+                    PopupMenuItem(value: 'call', child: Text('Call')),
                     PopupMenuItem(value: 'edit', child: Text('Edit')),
                     PopupMenuItem(
                       value: 'delete',
@@ -122,6 +126,13 @@ class VehicleCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   DayStrip(days: days, today: today),
+                  // On the "Not paid" list, calling is one tap away.
+                  if (isNotPaidYet(v, state.kind))
+                    IconButton(
+                      onPressed: onCall,
+                      tooltip: 'Call ${v.driverName}',
+                      icon: const Icon(Icons.call_outlined, color: Palette.ink),
+                    ),
                 ],
               ),
             ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data/models.dart';
+import '../data/phone.dart';
 import '../data/repo.dart';
 import '../format.dart';
 import '../theme.dart';
@@ -77,7 +78,7 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
         VehicleDraft(
           driverName: _driver.text.trim(),
           plate: _plate.text.trim(),
-          phone: _phone.text.trim(),
+          phone: normalizePhone(_phone.text) ?? _phone.text.trim(),
           momoUsernames: _usernames,
           amount: int.parse(digits(_amount.text)),
           frequency: _frequency,
@@ -156,9 +157,11 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(
                     labelText: 'Phone number',
-                    helperText: 'Used when you message the driver.',
+                    helperText: 'Used to call or message the driver. Saved as +250 …',
                   ),
-                  validator: (s) => digits(s ?? '').length < 9 ? 'Enter a full phone number.' : null,
+                  validator: (s) => normalizePhone(s ?? '') == null
+                      ? 'Enter a full phone number, like 0788 123 456 or +250 788 123 456.'
+                      : null,
                 ),
                 TextFormField(
                   controller: _plate,

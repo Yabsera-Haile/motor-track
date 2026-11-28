@@ -67,6 +67,11 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- "Call" opens the dialer with the driver's number (ACTION_DIAL: no CALL_PHONE permission). -->
+        <intent>
+            <action android:name="android.intent.action.DIAL"/>
+            <data android:scheme="tel"/>
+        </intent>
         <!-- "Message driver" opens the phone's SMS app. -->
         <intent>
             <action android:name="android.intent.action.VIEW"/>

@@ -2,6 +2,7 @@ package com.motortrack.motor_track
 
 import android.content.Intent
 import android.os.Bundle
+import com.motortrack.motor_track.phone.PhoneChannel
 import com.motortrack.motor_track.push.Notifications
 import com.motortrack.motor_track.push.PushChannel
 import com.motortrack.motor_track.reader.ReaderChannel
@@ -20,6 +21,7 @@ class MainActivity : FlutterActivity() {
         reader = channel
         MethodChannel(messenger, ReaderChannel.NAME).setMethodCallHandler(channel)
         push.channel = MethodChannel(messenger, PushChannel.NAME).also { it.setMethodCallHandler(push) }
+        MethodChannel(messenger, PhoneChannel.NAME).setMethodCallHandler(PhoneChannel(this))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../data/card_state.dart';
 import '../data/models.dart';
+import '../data/phone.dart';
 import '../data/repo.dart';
 import '../format.dart';
 import '../prefs.dart';
 import '../reader/reader_service.dart';
 import '../theme.dart';
 import 'alerts_screen.dart';
+import 'call_driver.dart';
 import 'message_driver_sheet.dart';
 import 'reader_setup_screen.dart';
 import 'record_payment_sheet.dart';
@@ -43,13 +45,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final words = '${v.driverName} ${v.momoUsernames.join(' ')}'.toLowerCase();
     if (words.contains(q)) return true;
     if (v.plate.replaceAll(' ', '').toLowerCase().contains(q.replaceAll(' ', ''))) return true;
-    final d = digits(q);
-    return d.length >= 3 && digits(v.phone).contains(d);
+    return phoneMatches(v.phone, q);
   }
 
   static bool _inFilter(_Filter f, Vehicle v, CardKind kind) => switch (f) {
     _Filter.all => true,
-    _Filter.unpaid => v.isActive && (kind == CardKind.unpaid || kind == CardKind.partial),
+    _Filter.unpaid => isNotPaidYet(v, kind),
     _Filter.paid => v.isActive && kind == CardKind.paid,
     _Filter.inactive => !v.isActive,
   };
@@ -183,6 +184,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         onRecordPayment: () => showRecordPayment(context, repo, v),
                         onMessage: () => showMessageDriver(context, repo, v),
+                        onCall: () => callDriver(context, v, onEdit: () => _openForm(v)),
                         onToggle: (on) => repo.setActive(v, on),
                         onEdit: () => _openForm(v),
                         onDelete: () => confirmDelete(context, repo, v),

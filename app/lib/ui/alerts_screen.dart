@@ -5,6 +5,7 @@ import '../data/repo.dart';
 import '../format.dart';
 import '../prefs.dart';
 import '../theme.dart';
+import 'call_driver.dart';
 import 'message_driver_sheet.dart';
 import 'vehicle_detail_screen.dart';
 
@@ -209,6 +210,8 @@ class AlertCard extends StatelessWidget {
                                 padding: const EdgeInsets.symmetric(horizontal: 14),
                               ),
                             ),
+                          if (a.aboutDriver && vehicle != null && !resolved)
+                            CallButton(compact: true, onPressed: () => callDriver(context, vehicle)),
                           // Maybe counted twice: remove one payment on the bike's page, or keep both here.
                           if (a.type == 'possible_duplicate' && !resolved)
                             OutlinedButton(
