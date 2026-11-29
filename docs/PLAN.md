@@ -376,6 +376,8 @@ The website is for **managers only** and holds people's personal data, so nobody
 
 Tests: `supabase/tests/database/client_writes.test.sql` `reader_pause.test.sql`, (every column a phone may and may not write; the hook callable only by Supabase Auth), `supabase/tests/database/web_accounts.test.sql` (the hook, owner-only checks, exactly the manager's data, 7 days, sign-out, switch-off, removal, "I'm new" approvals) and `supabase/tests/functions/web_accounts.test.mjs` (the same against the real local Auth server and Edge Functions).
 
+**The website itself** (built on `feature/web`): `app/lib/main_web.dart`, managers only, the same screens as a manager's phone in a layout for phone browsers and computers. Google sign-in only; the access check reads the caller's own `devices` row (kind web, role manager), and when the database stops answering (Sign out now, 7 days without use, switched off) the site asks Supabase Auth whether the session still exists: ended → Sign in, still there → Ask an owner for access. Bundled Roboto, CanvasKit from the site, no service worker, no analytics. No database change was needed. Hosting (Netlify, headers, CSP) comes next.
+
 ### 11.2 Plan: phones move to email sign-in (after the website is stable)
 
 **Goal:** turn off sign-ups and anonymous sign-ins altogether, and retire the team code. Every person, on a phone or the website, then signs in with an account an owner approved.

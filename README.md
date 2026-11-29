@@ -33,6 +33,7 @@ An internal Android app for a small motorbike rental business. Each driver pays 
 - [Running it on your computer](#running-it-on-your-computer)
 - [Tests](#tests)
 - [Building the Android app](#building-the-android-app)
+- [The website for managers](#the-website-for-managers)
 - [The live backend](#the-live-backend)
 
 More detail on the business rules, decisions and data model is in [docs/PLAN.md](docs/PLAN.md). The clickable design of every screen: https://claude.ai/artifact/PEktzKYUAXMrMwohX21cHK
@@ -494,6 +495,28 @@ Before handing an APK out, check it contains the app code: `lib/arm64-v8a/libapp
 `app/build` is a junction to `%LOCALAPPDATA%\MotorTrackBuild\app-build`, so OneDrive doesn't lock build files mid-build.
 
 ---
+
+## The website for managers
+
+A manager can also use Motor Track in a browser, on a phone or a computer: Home, a driver's page with the calendar, Reports with the period picker, and her alerts, with Call (the number, a `tel:` link and **Copy**) and Message (the SMS app, or **Copy message**). It shows exactly what a manager's phone shows, never an amount. Sign-in is **Google only**, for addresses an owner added in **Manage team → Website accounts**. Any other account, or one that was switched off, sees **Ask an owner for access** and no data. After 7 days without use, or when an owner taps **Sign out now**, the site goes back to **Sign in** on its own. **Account → Sign out** signs this browser out.
+
+What it is: `app/lib/main_web.dart` (the entry point), `app/lib/web/` (sign-in, the gate, the layout) and the shared manager screens (`app/lib/ui/manager_screens.dart`, `app/lib/data/manager_repo.dart`). It never contains the Reader or push code: `app/test/web_imports_test.dart` follows every import, and `tools/check_web_build.sh` checks the built JavaScript.
+
+Build it (an `app/env/web.json` with exactly `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, git-ignored like the other env files):
+
+```bash
+tools/build_web.sh
+```
+
+That runs `flutter build web -t lib/main_web.dart --no-web-resources-cdn --pwa-strategy=none` into `app/build/web`, then the checks: no Reader or push code, CanvasKit and fonts from the site itself (Roboto is bundled; nothing from Google Fonts or a CDN), no service worker, no analytics or tracking, no secret key. GitHub runs the same on every pull request that changes `app/`.
+
+To try it on your computer: `cd app && flutter run -d chrome -t lib/main_web.dart --web-port 3000 --dart-define-from-file=env/local.json`. The local backend has no Google sign-in, so it stops at **Sign in**; the screens behind it are covered by `app/test/web_test.dart`.
+
+Set up once for the live site (by hand):
+
+1. Google Cloud console: an **OAuth client ID** of type **Web application**, with the authorized redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`.
+2. Supabase dashboard → **Authentication → Sign In / Providers → Google**: turn it on with that client ID and secret.
+3. Supabase dashboard → **Authentication → URL Configuration → Redirect URLs**: add the site's address exactly, e.g. `https://<site>.netlify.app/`.
 
 ## The live backend
 
