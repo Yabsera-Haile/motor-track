@@ -298,11 +298,12 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
   Widget build(BuildContext context) {
     final repo = widget.repo;
     final b = repo.managerBike(widget.bikeId);
-    if (b == null)
+    if (b == null) {
       return Scaffold(
         appBar: AppBar(),
         body: const Center(child: Text('This bike is no longer listed.')),
       );
+    }
     final today = kigaliToday();
     final state = describeManagerCard(
       b,
@@ -364,11 +365,12 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
               builder: (context, snap) {
                 if (snap.hasError) return const Text("Couldn't load the calendar. Pull down to try again.");
                 final data = snap.data;
-                if (data == null)
+                if (data == null) {
                   return const Padding(
                     padding: EdgeInsets.all(32),
                     child: Center(child: CircularProgressIndicator()),
                   );
+                }
                 final (calendar, times) = data;
                 final selected = _selected ?? today;
                 final day = calendar[selected];
@@ -567,11 +569,12 @@ class _ManagerReportsScreenState extends State<ManagerReportsScreen> {
               builder: (context, snap) {
                 if (snap.hasError) return const Text("Couldn't load the report. Pull down to try again.");
                 final rows = snap.data;
-                if (rows == null)
+                if (rows == null) {
                   return const Padding(
                     padding: EdgeInsets.all(32),
                     child: Center(child: CircularProgressIndicator()),
                   );
+                }
                 return Column(children: [for (final r in rows) _ReportCard(row: r)]);
               },
             ),
