@@ -1,0 +1,79 @@
+# Deploys the managers' website to Netlify, only from main and only after the
+# App tests workflow (analyzer, Dart tests, website build + checks) passed for
+# that commit. The production environment needs the owner's approval, and holds
+# the secrets (NETLIFY_AUTH_TOKEN, NETLIFY_SITE_ID) and the build settings
+# (SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY: public by design, kept as variables).
+# The repository is not linked inside Netlify: this job is the only way in.
+# Every action is pinned to a commit SHA.
+name: Deploy website
+
+on:
+  workflow_run:
+    workflows: ['App tests']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # App tests passed for a push to main in this repository (never a pull
+    # request or a fork), or someone started it by hand on main.
+    if: >-
+      (github.event_name == 'workflow_run'
+        && github.event.workflow_run.conclusion == 'success'
+        && github.event.workflow_run.event == 'push'
+        && github.event.workflow_run.head_branch == 'main'
+        && github.event.workflow_run.head_repository.full_name == github.repository)
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ vars.SITE_URL }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Exactly the commit App tests passed.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Read the pinned Flutter version
+        id: pin
+        run: echo "flutter=$(jq -r .flutter .fvmrc)" >> "$GITHUB_OUTPUT"
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ steps.pin.outputs.flutter }}
+          cache: true
+
+      - run: flutter pub get --enforce-lockfile
+        working-directory: app
+
+      - name: Build and check the website
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          python3 -c 'import json, os; json.dump({k: os.environ[k] for k in ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY")}, open(os.environ["RUNNER_TEMP"] + "/web.json", "w"))'
+          tools/build_web.sh "$RUNNER_TEMP/web.json"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Deploy to Netlify (production)
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: >-
+          npx --yes netlify-cli@27.18.0 deploy --prod --no-build
+          --dir app/build/web --site "$NETLIFY_SITE_ID" --message "main ${COMMIT::7}"
