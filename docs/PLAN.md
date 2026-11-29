@@ -97,7 +97,17 @@ For each vehicle, payments are applied in time order. Each payment fills unpaid 
 4. **Older unpaid days, newest first.**
 5. **Future days, soonest first**, as credit (rest days are skipped, since nothing is due on them). Credit pays future dues automatically when they're created.
 
-A day is paid **on time** if it is paid in full before midnight at its end, and **late** after that. On the Home card, an unpaid yesterday shows in amber as "due by 14:00 (late)" until its Day missed time, and in red from then on. It becomes **arrears** at its Day missed time (the team uses 14:00 the next day): until then it shows as still open, and at that moment the Day missed alert is sent. The Day missed time itself already counts as arrears: a payment sent at exactly 14:00:00 gets no grace window (it pays today, and yesterday stays in arrears), the day's status turns at 14:00:00, and the alert can fire then. The 20:00 deadline is separate: it only decides when the "not paid yet" alert goes out, never whether a day is late. This is recalculated from scratch whenever a payment is added, edited, deleted or given a day, a due is created, or the Day missed time changes. With this little data, that takes milliseconds and keeps things correct.
+**On time, late, partial and missed** (0.9.1, from the Settings, everywhere: statuses, cards, the calendar, alerts and reports):
+
+- **On time:** paid in full by the **payment deadline** (Settings; a payment exactly at the deadline is on time).
+- **Late:** paid in full after the deadline, but before **Day missed at** (Settings).
+- **Partial:** not paid in full by Day missed at, but some money reached it by then. It counts against the on-time rate, not as missed, and stays partial if it is completed later.
+- **Missed:** nothing reached it by Day missed at. If it is paid in full later it stays missed, and the day records when its arrears were cleared.
+- Until Day missed at, an unpaid day shows as still open. Day missed at itself already counts as missed: a payment at exactly that moment gets no grace window, and the alert can fire then. The "not paid by the deadline" alert fires only after the deadline, so a payment exactly at the deadline is never called late. On the Home card, an unpaid yesterday shows in amber as "due by 14:00 (late)" until its Day missed time, and in red from then on.
+
+The deadline and Day missed at are **team-wide**. There are no per-bike settings; if they are added later, only owners should be able to set them.
+
+This is recalculated from scratch whenever a payment is added, edited, deleted or given a day, a due is created, or the Day missed time changes. With this little data, that takes milliseconds and keeps things correct.
 
 | # | Sent | Amount | Situation | Result |
 |---|---|---|---|---|
