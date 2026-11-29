@@ -1,0 +1,25 @@
+# Netlify response headers for the managers' website. tools/build_web.sh puts
+# the Supabase address in place of __SUPABASE_ORIGIN__ / __SUPABASE_WSS__ (from
+# the build's SUPABASE_URL), and tools/check_web_build.sh checks the result.
+#
+# CSP: everything from this site; the only other address is our Supabase
+# project. 'wasm-unsafe-eval' runs CanvasKit; 'unsafe-inline' styles are the
+# ones Flutter's engine writes into the page. No inline scripts, no eval.
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' __SUPABASE_ORIGIN__ __SUPABASE_WSS__; manifest-src 'self'; worker-src 'self' blob:; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=63072000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=(), serial=(), interest-cohort=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  X-Frame-Options: DENY
+  X-Robots-Tag: noindex, nofollow
+
+# The files that name the rest: always fetch them again, so a new deploy shows at once.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/flutter_bootstrap.js
+  Cache-Control: no-cache

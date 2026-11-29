@@ -28,4 +28,10 @@ host=$(sed -nE 's#.*"SUPABASE_URL" *: *"https?://([^/"]+).*#\1#p' "$env_abs")
 (cd app && flutter build web -t lib/main_web.dart --release --no-web-resources-cdn --pwa-strategy=none \
   --dart-define-from-file="$env_abs")
 
+# The Netlify headers (app/web/_headers): our Supabase address in the CSP.
+headers=app/build/web/_headers
+[ -f "$headers" ] || die "the build has no _headers (app/web/_headers)"
+sed -i.bak -e "s#__SUPABASE_ORIGIN__#https://$host#g" -e "s#__SUPABASE_WSS__#wss://$host#g" "$headers"
+rm -f "$headers.bak"
+
 tools/check_web_build.sh app/build/web "$host"
