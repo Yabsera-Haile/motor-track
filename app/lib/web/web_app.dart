@@ -14,7 +14,7 @@ import '../version.dart';
 import 'web_auth.dart';
 
 /// The bundled Roboto (pubspec.yaml): no font comes from anywhere else.
-const webFontFamily = 'MotorTrackRoboto';
+const webFontFamily = 'Roboto';
 
 /// Wider than this: a side rail instead of the bottom bar.
 const wideLayout = 800.0;
