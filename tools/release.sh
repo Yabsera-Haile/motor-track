@@ -49,7 +49,7 @@ version=$(sed -n 's/^version: *\([^ ]*\).*/\1/p' app/pubspec.yaml)
 name=${version%+*}
 build=${version#*+}
 [[ "$name" != "$version" && "$build" =~ ^[0-9]+$ ]] || die "pubspec.yaml version '$version' must look like 0.8.0+14"
-grep -q "Motor Track $name " app/lib/ui/settings_screen.dart || die "settings_screen.dart doesn't show version $name"
+grep -q "Motor Track $name " app/lib/version.dart || die "app/lib/version.dart doesn't show version $name"
 code=$((2000 + build))   # arm64-v8a, the highest of the two phone ABIs
 last=$(tr -dc '0-9' < tools/last-release-version-code)
 if (( code < last )); then
