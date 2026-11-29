@@ -215,10 +215,16 @@ List<ArrearsRow> sortArrears(List<ArrearsRow> rows) => [...rows]
 
 /// One day of the driver detail calendar (v_day_ledger.outcome).
 class LedgerDay {
-  const LedgerDay(this.day, this.outcome);
+  const LedgerDay(this.day, this.outcome, {this.paidLater = false});
   final DateTime day;
   final DueStatus outcome;
 
-  factory LedgerDay.fromJson(Map<String, dynamic> j) =>
-      LedgerDay(parseDate(j['day'] as String), dueStatusFromDb(j['outcome'] as String? ?? 'rest'));
+  /// Missed, then paid in full later (arrears paid off).
+  final bool paidLater;
+
+  factory LedgerDay.fromJson(Map<String, dynamic> j) => LedgerDay(
+    parseDate(j['day'] as String),
+    dueStatusFromDb(j['outcome'] as String? ?? 'rest'),
+    paidLater: j['arrears_cleared_at'] != null,
+  );
 }

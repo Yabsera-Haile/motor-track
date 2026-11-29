@@ -600,6 +600,7 @@ class _Calendar extends StatelessWidget {
     (DayCell.late, 'Paid late'),
     (DayCell.part, 'Partly paid'),
     (DayCell.miss, 'Missed'),
+    (DayCell.missPaid, 'Missed, paid later'),
     (DayCell.due, 'Due, not yet paid'),
     (DayCell.rest, 'Rest day'),
     (DayCell.excused, 'Excused'),

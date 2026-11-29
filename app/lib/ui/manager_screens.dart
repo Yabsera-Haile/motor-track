@@ -443,9 +443,14 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
                                         width: 16,
                                         height: 16,
                                         decoration: BoxDecoration(
-                                          color: _cellColor(cellForManagerStatus(d.status)),
+                                          color: _cellColor(d.cell),
                                           borderRadius: BorderRadius.circular(3),
-                                          border: d.date == selected ? Border.all(color: Palette.blue, width: 2) : null,
+                                          // Selected: blue. Missed, paid later: a red outline instead of solid red.
+                                          border: d.date == selected
+                                              ? Border.all(color: Palette.blue, width: 2)
+                                              : d.cell == DayCell.missPaid
+                                              ? Border.all(color: Palette.missLine, width: 2)
+                                              : null,
                                         ),
                                       ),
                                     ),
@@ -465,7 +470,7 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
                                               day: _days[w * 7 + i],
                                               cell: calendar[_days[w * 7 + i]] == null
                                                   ? (_days[w * 7 + i].isAfter(today) ? DayCell.future : DayCell.none)
-                                                  : cellForManagerStatus(calendar[_days[w * 7 + i]]!.status),
+                                                  : calendar[_days[w * 7 + i]]!.cell,
                                               selected: _days[w * 7 + i] == selected,
                                               onTap: () => setState(() => _selected = _days[w * 7 + i]),
                                             ),
@@ -522,6 +527,7 @@ Color _cellColor(DayCell c) => switch (c) {
   DayCell.late => Palette.late,
   DayCell.part => Palette.lateLine,
   DayCell.miss => Palette.missLine,
+  DayCell.missPaid => Palette.surface,
   DayCell.rest => Palette.rest,
   DayCell.excused => Palette.excusedInk,
   DayCell.due => Palette.ink,
@@ -537,6 +543,8 @@ String managerDayLabel(ManagerDay? d) {
     DueStatus.partialOpen => 'Partly paid, still open',
     DueStatus.partial => 'Partly paid',
     DueStatus.open => 'Not paid yet',
+    DueStatus.missed when d.paidLaterAt != null =>
+      'Missed · paid ${shortDate(toKigali(d.paidLaterAt!))} ${kigaliTime(d.paidLaterAt!)}',
     DueStatus.missed => 'Missed',
     DueStatus.rest => 'Rest day',
     DueStatus.excused => 'Excused · ${d.excuseReason?.label ?? 'Other'}',
@@ -557,6 +565,7 @@ class _DaySquare extends StatelessWidget {
       DayCell.late => (Palette.late, Palette.ink, null),
       DayCell.part => (Palette.warnBg, Palette.warn, Border.all(color: Palette.lateLine, width: 2)),
       DayCell.miss => (Palette.missFill, Palette.bad, Border.all(color: Palette.missLine, width: 2)),
+      DayCell.missPaid => (Palette.surface, Palette.bad, Border.all(color: Palette.missLine, width: 2)),
       DayCell.rest => (Palette.rest, Palette.ink2, null),
       DayCell.excused => (Palette.excused, Palette.excusedInk, Border.all(color: Palette.excusedInk)),
       DayCell.due => (Palette.surface, Palette.ink, Border.all(color: Palette.ink, width: 2)),

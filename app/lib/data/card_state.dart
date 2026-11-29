@@ -160,24 +160,28 @@ CardState describeCard(
 bool isNotPaidYet(Vehicle v, CardKind kind) => v.isActive && (kind == CardKind.unpaid || kind == CardKind.partial);
 
 /// One square in the "last 7 days" strip.
-enum DayCell { ok, late, part, miss, rest, excused, due, none, future }
+enum DayCell { ok, late, part, miss, missPaid, rest, excused, due, none, future }
 
 List<DayCell> lastSevenDays(List<DueDay> dues, DateTime today) {
-  final byDate = {for (final d in dues) d.dueDate: d.status};
+  final byDate = {for (final d in dues) d.dueDate: d};
   return List.generate(7, (i) {
     final day = today.subtract(Duration(days: 6 - i));
-    return switch (byDate[day]) {
-      DueStatus.onTime => DayCell.ok,
-      DueStatus.late => DayCell.late,
-      DueStatus.partial || DueStatus.partialOpen => DayCell.part,
-      DueStatus.missed => DayCell.miss,
-      DueStatus.open => DayCell.due,
-      DueStatus.rest => DayCell.rest,
-      DueStatus.excused => DayCell.excused,
-      null => DayCell.none,
-    };
+    final d = byDate[day];
+    return d == null ? DayCell.none : dayCell(d.status, paidLater: d.paidLaterAt != null);
   });
 }
+
+/// The square for a status. [paidLater]: a missed day paid in full after its Day
+/// missed time ("Missed · paid …", red outline); a missed day still owed is solid red.
+DayCell dayCell(DueStatus s, {bool paidLater = false}) => switch (s) {
+  DueStatus.onTime => DayCell.ok,
+  DueStatus.late => DayCell.late,
+  DueStatus.partial || DueStatus.partialOpen => DayCell.part,
+  DueStatus.missed => paidLater ? DayCell.missPaid : DayCell.miss,
+  DueStatus.open => DayCell.due,
+  DueStatus.rest => DayCell.rest,
+  DueStatus.excused => DayCell.excused,
+};
 
 /// The numbers at the top of Home.
 class TodaySummary {

@@ -158,19 +158,11 @@ DayCell calendarCell(DateTime day, DueRow? due, Vehicle v, DateTime today, {Excu
     if (v.frequency == Frequency.daily && v.restWeekdays.contains(day.weekday)) return DayCell.rest;
     return DayCell.future;
   }
-  return cellForStatus(due.status);
+  return dayCell(due.status, paidLater: due.arrearsClearedAt != null);
 }
 
-/// The square colour for a due's status (calendar, reports).
-DayCell cellForStatus(DueStatus status) => switch (status) {
-  DueStatus.onTime => DayCell.ok,
-  DueStatus.late => DayCell.late,
-  DueStatus.partial || DueStatus.partialOpen => DayCell.part,
-  DueStatus.missed => DayCell.miss,
-  DueStatus.open => DayCell.due,
-  DueStatus.rest => DayCell.rest,
-  DueStatus.excused => DayCell.excused,
-};
+/// The square colour for a due's status (calendar, reports). See [dayCell].
+DayCell cellForStatus(DueStatus status, {bool paidLater = false}) => dayCell(status, paidLater: paidLater);
 
 /// The explanation shown when a calendar day is tapped.
 (String, String) describeDay(
@@ -254,6 +246,10 @@ DayCell cellForStatus(DueStatus status) => switch (status) {
       due.remaining > 0
           ? '${rwf(due.paidByCutoff)} of ${rwf(due.amountDue)} by $cutoff. ${rwf(due.remaining)} RWF still owed.'
           : '${rwf(due.paidByCutoff)} of ${rwf(due.amountDue)} by $cutoff${cleared()}.',
+    ),
+    DueStatus.missed when due.arrearsClearedAt != null && due.remaining <= 0 => (
+      '$title · Missed · paid ${shortDate(toKigali(due.arrearsClearedAt!))} ${kigaliTime(due.arrearsClearedAt!)}',
+      'Nothing reached this day by $cutoff, so it went into arrears; it was paid in full later.',
     ),
     DueStatus.missed => (
       '$title · Missed',

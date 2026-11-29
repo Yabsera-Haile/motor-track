@@ -4,6 +4,7 @@ import 'package:motor_track/data/manager.dart';
 import 'package:motor_track/data/models.dart';
 import 'package:motor_track/data/repo.dart';
 import 'package:motor_track/data/team.dart';
+import 'package:motor_track/ui/manager_screens.dart' show managerDayLabel;
 
 final today = DateTime(2026, 11, 18); // Wed
 ManagerDay day(int d, DueStatus s) => ManagerDay(date: DateTime(2026, 11, d), status: s);
@@ -182,5 +183,13 @@ void main() {
       expect(r(ManagerPeriod.custom, custom: (DateTime(2026, 3, 1), DateTime(2027, 1, 1))), (DateTime(2026, 3, 1), today));
       expect(r(ManagerPeriod.custom), (today, today), reason: 'nothing picked yet');
     });
+  });
+
+  test('the manager\'s calendar: missed and paid later, by time only', () {
+    final paid = ManagerDay.fromJson({'date': '2026-11-17', 'status': 'missed', 'paid_later_at': '2026-11-18T16:25:00Z'});
+    final owed = ManagerDay.fromJson({'date': '2026-11-19', 'status': 'missed'});
+    expect([paid.cell, owed.cell], [DayCell.missPaid, DayCell.miss]);
+    expect(managerDayLabel(paid), 'Missed · paid Wed 18 Nov 18:25');
+    expect(managerDayLabel(owed), 'Missed');
   });
 }

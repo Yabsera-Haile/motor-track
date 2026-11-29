@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../data/card_state.dart' show DayCell;
-import '../data/manager.dart' show cellForManagerStatus;
+import '../data/card_state.dart' show DayCell, dayCell;
 import '../data/owner_reports.dart';
 import '../data/repo.dart';
 import '../format.dart';
@@ -336,7 +335,7 @@ class DriverReportScreen extends StatelessWidget {
               return Wrap(
                 spacing: 4,
                 runSpacing: 4,
-                children: [for (final day in days) _Square(day: day.day, cell: cellForManagerStatus(day.outcome))],
+                children: [for (final day in days) _Square(day: day.day, cell: dayCell(day.outcome, paidLater: day.paidLater))],
               );
             },
           ),
@@ -377,6 +376,7 @@ class _Square extends StatelessWidget {
       DayCell.late => (Palette.late, null),
       DayCell.part => (Palette.warnBg, Border.all(color: Palette.lateLine, width: 1.5)),
       DayCell.miss => (Palette.missFill, Border.all(color: Palette.missLine, width: 1.5)),
+      DayCell.missPaid => (Palette.surface, Border.all(color: Palette.missLine, width: 1.5)),
       DayCell.rest => (Palette.rest, null),
       DayCell.excused => (Palette.excused, Border.all(color: Palette.excusedInk)),
       DayCell.due => (Palette.surface, Border.all(color: Palette.ink, width: 1.5)),

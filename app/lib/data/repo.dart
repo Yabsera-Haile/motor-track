@@ -160,7 +160,7 @@ class Repo extends ChangeNotifier {
   Future<List<LedgerDay>> ledgerDays(String vehicleId, DateTime from, DateTime to) async {
     final rows = await client
         .from('v_day_ledger')
-        .select('day, outcome')
+        .select('day, outcome, arrears_cleared_at')
         .eq('vehicle_id', vehicleId)
         .gte('day', isoDate(from))
         .lte('day', isoDate(to))
@@ -232,7 +232,7 @@ class Repo extends ChangeNotifier {
         client.from('v_vehicle_today').select(),
         client
             .from('v_dues')
-            .select('vehicle_id, due_date, status')
+            .select('vehicle_id, due_date, status, arrears_cleared_at')
             .gte('due_date', isoDate(day.subtract(const Duration(days: 6))))
             .lte('due_date', isoDate(day)),
         client.from('members').select().order('name', ascending: true),

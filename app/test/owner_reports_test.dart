@@ -101,5 +101,7 @@ void main() {
   test('ledger days read their outcome', () {
     expect(LedgerDay.fromJson({'day': '2026-11-05', 'outcome': 'missed'}).outcome, DueStatus.missed);
     expect(LedgerDay.fromJson({'day': '2026-11-07', 'outcome': 'excused'}).outcome, DueStatus.excused);
+    expect(LedgerDay.fromJson({'day': '2026-11-05', 'outcome': 'missed', 'arrears_cleared_at': '2026-11-09T16:00:00Z'}).paidLater,
+        isTrue, reason: 'missed, then paid off: counts as arrears paid off');
   });
 }

@@ -146,15 +146,19 @@ DueStatus dueStatusFromDb(String s) => switch (s) {
 };
 
 class DueDay {
-  const DueDay({required this.vehicleId, required this.dueDate, required this.status});
+  const DueDay({required this.vehicleId, required this.dueDate, required this.status, this.paidLaterAt});
   final String vehicleId;
   final DateTime dueDate;
   final DueStatus status;
+
+  /// A missed day paid in full later: when (v_dues.arrears_cleared_at).
+  final DateTime? paidLaterAt;
 
   factory DueDay.fromRow(Map<String, dynamic> r) => DueDay(
     vehicleId: r['vehicle_id'] as String,
     dueDate: parseDate(r['due_date'] as String),
     status: dueStatusFromDb(r['status'] as String),
+    paidLaterAt: r['arrears_cleared_at'] == null ? null : DateTime.parse(r['arrears_cleared_at'] as String),
   );
 }
 

@@ -8,9 +8,12 @@ import 'models.dart';
 
 /// One day, as the manager_* functions return it.
 class ManagerDay {
-  const ManagerDay({required this.date, required this.status, this.excuseReason, this.excuseKind});
+  const ManagerDay({required this.date, required this.status, this.excuseReason, this.excuseKind, this.paidLaterAt});
   final DateTime date;
   final DueStatus status;
+
+  /// A missed day paid in full later: when (a time, never an amount).
+  final DateTime? paidLaterAt;
   final ExcuseReason? excuseReason;
   final ExcuseKind? excuseKind;
 
@@ -19,7 +22,10 @@ class ManagerDay {
     status: dueStatusFromDb(j['status'] as String? ?? 'rest'),
     excuseReason: j['excuse_reason'] == null ? null : ExcuseReason.fromDb(j['excuse_reason'] as String),
     excuseKind: j['excuse_reason'] == null ? null : ExcuseKind.fromDb(j['excuse_kind'] as String?),
+    paidLaterAt: j['paid_later_at'] == null ? null : DateTime.parse(j['paid_later_at'] as String),
   );
+
+  DayCell get cell => dayCell(status, paidLater: paidLaterAt != null);
 
   bool get partlyPaid => status == DueStatus.partial || status == DueStatus.partialOpen;
 
@@ -173,23 +179,15 @@ CardState describeManagerCard(
 
 /// The 7-day strip.
 List<DayCell> managerLastSeven(List<ManagerDay> days, DateTime today) {
-  final byDate = {for (final d in days) d.date: d.status};
+  final byDate = {for (final d in days) d.date: d};
   return List.generate(7, (i) {
     final day = today.subtract(Duration(days: 6 - i));
     final s = byDate[DateTime(day.year, day.month, day.day)];
-    return s == null ? DayCell.none : cellForManagerStatus(s);
+    return s == null ? DayCell.none : s.cell;
   });
 }
 
-DayCell cellForManagerStatus(DueStatus s) => switch (s) {
-  DueStatus.onTime => DayCell.ok,
-  DueStatus.late => DayCell.late,
-  DueStatus.partial || DueStatus.partialOpen => DayCell.part,
-  DueStatus.missed => DayCell.miss,
-  DueStatus.open => DayCell.due,
-  DueStatus.rest => DayCell.rest,
-  DueStatus.excused => DayCell.excused,
-};
+DayCell cellForManagerStatus(DueStatus s) => dayCell(s);
 
 /// A row of the manager's report (manager_report()): percentages only.
 class ManagerReportRow {
