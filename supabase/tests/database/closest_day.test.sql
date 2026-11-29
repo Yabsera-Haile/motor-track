@@ -96,13 +96,13 @@ set local app.now = '2026-11-18 14:05+02';
 select private.tick();
 select is((select count(*)::int from public.alerts where vehicle_id = pg_temp.v(7) and type = 'missed_day'), 1,
   'at the cutoff D-1 becomes arrears and is flagged');
-select is(pg_temp.st(11, '2026-11-17'), 'unpaid', '11. D-1 becomes arrears at 14:00');
+select is(pg_temp.st(11, '2026-11-17'), 'missed', '11. D-1 becomes arrears at 14:00 (missed)');
 
 set local app.now = '2026-11-18 15:00+02';
 select pg_temp.pay(12, 6000, '2026-11-18 15:00+02');
 select is(array[pg_temp.paid(12, '2026-11-17'), pg_temp.paid(12, '2026-11-18')], array[0, 6000],
   '12. 15:00, 6k, D-1 unpaid (grace ended at 14:00): D paid; D-1 sits in arrears');
-select is(pg_temp.st(12, '2026-11-17'), 'unpaid', '12. ... as unpaid');
+select is(pg_temp.st(12, '2026-11-17'), 'missed', '12. ... as missed');
 
 -- ----------------------------------------------------------- 20:00 on D
 set local app.now = '2026-11-18 20:00+02';
@@ -120,8 +120,8 @@ select is(array[pg_temp.paid(7, '2026-11-17'), pg_temp.paid(7, '2026-11-18')], a
   '7. 20:00, 6k, D-1 unpaid (now arrears): D paid; arrears stays at 6k');
 select is((select paid_by_cutoff from public.v_dues where vehicle_id = pg_temp.v(7) and due_date = '2026-11-17'),
   0, '7. ... and D-1 counts as a missed day');
-select is(array[pg_temp.st(8, '2026-11-17'), pg_temp.st(8, '2026-11-18')], array['late', 'on_time'],
-  '8. 20:00, 12k, D unpaid, 6k arrears: D paid, arrears cleared');
+select is(array[pg_temp.st(8, '2026-11-17'), pg_temp.st(8, '2026-11-18')], array['missed', 'on_time'],
+  '8. 20:00, 12k, D unpaid, 6k arrears: D paid; arrears cleared, D-1 stays missed (nothing by 14:00)');
 select is((select credit from public.v_vehicle_today where vehicle_id = pg_temp.v(9)), 6000,
   '9. 20:00, 6k, D already paid: 6k credit');
 select is(array[pg_temp.paid(10, '2026-11-18')], array[3000], '10. 20:00, 3k, D unpaid: D partly paid');
