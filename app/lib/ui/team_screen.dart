@@ -266,7 +266,19 @@ class _TeamScreenState extends State<TeamScreen> {
                             ),
                             isThreeLine: true,
                             trailing: a.disabled
-                                ? null
+                                ? TextButton(
+                                    onPressed: () async {
+                                      if (await _confirm(
+                                        'Turn ${a.email} back on?',
+                                        '${a.name} can sign in to the website with Google again. '
+                                            'To give this address to someone else, use Add a website account.',
+                                        'Turn back on',
+                                      )) {
+                                        await _do(() => repo.enableWebAccount(a.userId), say: webAccountResultText);
+                                      }
+                                    },
+                                    child: const Text('Turn back on'),
+                                  )
                                 : PopupMenuButton<String>(
                                     tooltip: 'Change ${a.email}',
                                     onSelected: (action) async {

@@ -207,6 +207,19 @@ void main() {
       expect(webAccountResultText('email_taken'), contains('already has an account'));
       expect(webAccountResultText('not_owner'), 'Only an owner can do this.');
       expect(webAccountResultText('something new'), contains('Couldn'));
+      expect(webAccountResultText('member_removed'), contains('add it again'));
+      expect(
+        teamLogText(
+          TeamLogEntry(
+            at: DateTime.utc(2026, 11, 18, 8),
+            action: 'web_account_enabled',
+            actor: 'aline',
+            memberId: 'bob',
+          ),
+          name,
+        ),
+        "Wed 18 Nov 10:00 · Bob's website account was turned back on (by Aline)",
+      );
       expect(
         teamLogText(
           TeamLogEntry(

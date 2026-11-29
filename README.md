@@ -80,7 +80,7 @@ There is no password or account. The team code is the key, so share it only with
 
 **Roles.** **Owners** can do everything, including approving phones, changing roles, removing people and signing phones out (Settings → **Manage team**). **Members** run the bikes and money as always, but can't excuse days, change roles or approve phones. **Managers** see Home, the bikes and their statuses, a driver's 5-week calendar (colours only), reports in percentages, and "not paid by 20:00" and Day missed alerts. They can **Call** and **Message** drivers. They never see an amount: cards say "Owes 1 day (Mon)" or "Owes part of Mon", payments show only their time, and messages and notifications use days ("RD 202 B didn't pay for Mon"). They have no Deposits page and change nothing; their Settings has only **Sign out** and the version. The database itself enforces all of this, not just the app.
 
-**Website accounts** (0.10.0, for managers). The website itself comes in a later version; the accounts and their rules are ready. Nobody can sign up for the website: an owner adds a manager's **Gmail address** in Settings → **Manage team** → **Website accounts**, and that manager signs in with Google using the same address. Any other Google account is refused. A website account sees exactly what a manager's phone sees, never an amount. It is signed out after **7 days without use**, and an owner can **sign it out** at once from the phone, or **switch it off** for good. Removing the person from the team switches it off too. Owners use the phone app only.
+**Website accounts** (0.10.0, for managers). The website itself comes in a later version; the accounts and their rules are ready. Nobody can sign up for the website: an owner adds a manager's **Gmail address** in Settings → **Manage team** → **Website accounts**, and that manager signs in with Google using the same address. Any other Google account is refused. A website account sees exactly what a manager's phone sees, never an amount. It is signed out after **7 days without use**, and an owner can **sign it out** at once from the phone, or **switch it off** (it can't sign in until an owner taps **Turn back on**, or adds the same address again, for the same person or someone else). Removing the person from the team switches it off too. Owners use the phone app only.
 
 ### 3. Home: today at a glance
 
@@ -439,7 +439,7 @@ Database rules (needs the local backend running):
 npx supabase@3.0.0 test db
 ```
 
-The website accounts end to end: the real local Auth server, the sign-up hook and the `create-account` / `disable-account` Edge Functions (needs `supabase start` with edge-runtime, Node 22):
+The website accounts end to end: the real local Auth server, the sign-up hook and the `create-account` / `disable-account` / `enable-account` Edge Functions (needs `supabase start` with edge-runtime, Node 22):
 
 ```bash
 eval "$(npx supabase@3.0.0 status -o env)"; export API_URL PUBLISHABLE_KEY SECRET_KEY
@@ -503,7 +503,7 @@ The real data lives in a Supabase project on the free plan. Firebase (free Spark
 
 1. `npx supabase@3.0.0 login` (opens the browser)
 2. `npx supabase@3.0.0 link --project-ref <project-ref>`
-3. `npx supabase@3.0.0 db push`
+3. `npx supabase@3.0.0 db push --remote` (CLI 3.0 targets the local stack unless you say `--remote`)
 4. In the Supabase SQL editor, set the team code: `select private.set_team_code('your team code');`
 5. Push notifications (done for the live project on 4 Nov 2026). CLI 3.0 asks before changing the live project; `--yes` confirms.
    - `npx supabase@3.0.0 functions deploy push --use-api --no-verify-jwt`
@@ -519,13 +519,14 @@ The real data lives in a Supabase project on the free plan. Firebase (free Spark
 
 ### Website accounts (0.10.0)
 
-Once, in the Supabase dashboard, after `db push` has created `public.hook_before_user_created`:
+Once, in the Supabase dashboard, after `db push --remote` has created `public.hook_before_user_created`:
 
 1. **Authentication → Sign In / Providers → Email**: turn on **Confirm email**.
 2. **Authentication → Auth Hooks → Add hook → Before User Created**: type **Postgres**, schema `public`, function `hook_before_user_created`. Leave **Allow new users to sign up** and **anonymous sign-ins** on: the phones still need them, and the hook refuses everyone else.
-3. Deploy the two owner functions (the service role key is already in every function's environment; nothing to set):
+3. Deploy the three owner functions (the service role key is already in every function's environment; nothing to set):
    `npx supabase@3.0.0 functions deploy create-account --use-api --no-verify-jwt`
    `npx supabase@3.0.0 functions deploy disable-account --use-api --no-verify-jwt`
+   `npx supabase@3.0.0 functions deploy enable-account --use-api --no-verify-jwt`
    (`--no-verify-jwt`: they check the caller's session themselves; the gateway check doesn't accept the new signing keys.)
 
 Google sign-in itself is set up with the website.
@@ -535,11 +536,11 @@ Google sign-in itself is set up with the website.
 Check what will change, then apply it:
 
 ```bash
-npx supabase@3.0.0 db push --dry-run
+npx supabase@3.0.0 db push --remote --dry-run
 ```
 
 ```bash
-npx supabase@3.0.0 db push
+npx supabase@3.0.0 db push --remote
 ```
 
 ### Keep out of git

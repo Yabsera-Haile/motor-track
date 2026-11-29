@@ -231,6 +231,9 @@ class Repo extends ChangeNotifier {
   /// Switches a website account off for good (signed out, can't sign in again).
   Future<String> disableWebAccount(String userId) => _ownerFunction('disable-account', {'user_id': userId});
 
+  /// Turns a switched-off website account back on, for the same person.
+  Future<String> enableWebAccount(String userId) => _ownerFunction('enable-account', {'user_id': userId});
+
   /// Signs a website account out everywhere, now. It can sign in again.
   Future<String> signOutWebAccount(String userId) => _teamCall('sign_out_web_account', {'p_user_id': userId});
 

@@ -63,6 +63,8 @@ String teamLogText(TeamLogEntry e, String Function(String? id) name) {
     'web_account_created' => '$who got a website account (${e.detail ?? ''})$by',
     'web_account_disabled' => "$who's website account was switched off$by",
     'web_signed_out' => '$who was signed out of the website$by',
+    'web_account_enabled' => "$who's website account was turned back on$by",
+    'web_account_readded' => '$who got a switched-off website account again (${e.detail ?? ''})$by',
     _ => '${e.action} · $who',
   };
   return '${shortDate(toKigali(e.at))} ${kigaliTime(e.at)} · $what';
@@ -82,6 +84,8 @@ String webAccountResultText(String status) => switch (status) {
   'not_owner' => 'Only an owner can do this.',
   'not_found' => 'That account has already changed. Pull down to refresh.',
   'ban_failed' => 'Switched off, but finishing it failed. Try again.',
+  'unban_failed' => 'Turned on, but they can\'t sign in yet. Try again.',
+  'member_removed' => 'That person left the team. To use this address for someone else, add it again.',
   _ => 'Couldn\'t do that. Check your connection and try again.',
 };
 
