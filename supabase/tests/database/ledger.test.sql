@@ -38,9 +38,9 @@ insert into public.payments (vehicle_id, amount, paid_at, source, held_by_member
 select results_eq(
   $$ select due_date::text, status from public.v_dues
      where vehicle_id = '00000000-0000-0000-0000-0000000000b1' order by due_date $$,
-  $$ values ('2026-10-26', 'on_time'), ('2026-10-27', 'on_time'), ('2026-10-28', 'late'),
+  $$ values ('2026-10-26', 'on_time'), ('2026-10-27', 'on_time'), ('2026-10-28', 'missed'),
             ('2026-10-29', 'on_time'), ('2026-10-30', 'partial'), ('2026-10-31', 'open') $$,
-  'the 12,000 on the 29th pays the missed 28th first, then the 29th');
+  'the 12,000 on the 29th pays the missed 28th first (after its 07:00: still missed), then the 29th');
 
 select results_eq(
   $$ select current_due, current_paid, sent_today, overdue, oldest_unpaid::text, credit
@@ -69,8 +69,8 @@ insert into public.payments (vehicle_id, amount, paid_at, source) values
 select results_eq(
   $$ select due_date::text, status from public.v_dues
      where vehicle_id = '00000000-0000-0000-0000-0000000000b1' and due_date >= '2026-10-30' order by due_date $$,
-  $$ values ('2026-10-30', 'late'), ('2026-10-31', 'late'), ('2026-11-01', 'rest'), ('2026-11-02', 'on_time') $$,
-  '15,000 clears the 30th, the 31st and today');
+  $$ values ('2026-10-30', 'partial'), ('2026-10-31', 'missed'), ('2026-11-01', 'rest'), ('2026-11-02', 'on_time') $$,
+  '15,000 clears the 30th (partial by its 07:00), the 31st (missed) and today');
 select isnt((select resolved_at from public.alerts where type = 'missed_day'), null,
   'the missed-day alert is resolved once the day is paid');
 

@@ -20,6 +20,7 @@ class DueRow {
     this.excuseKind,
     this.excuseReason,
     this.excuseNote,
+    this.arrearsClearedAt,
   }) : periodStart = periodStart ?? dueDate,
        periodEnd = periodEnd ?? dueDate;
 
@@ -44,6 +45,9 @@ class DueRow {
   final ExcuseReason? excuseReason;
   final String? excuseNote;
 
+  /// A missed or partial day paid in full later: when (v_dues.arrears_cleared_at).
+  final DateTime? arrearsClearedAt;
+
   int get remaining => amountDue - amountPaid;
 
   bool covers(DateTime day) => !day.isBefore(periodStart) && !day.isAfter(periodEnd);
@@ -63,6 +67,7 @@ class DueRow {
     excuseKind: r['excuse_id'] == null ? null : ExcuseKind.fromDb(r['excuse_kind'] as String?),
     excuseReason: r['excuse_id'] == null ? null : ExcuseReason.fromDb(r['excuse_reason'] as String?),
     excuseNote: r['excuse_note'] as String?,
+    arrearsClearedAt: r['arrears_cleared_at'] == null ? null : DateTime.parse(r['arrears_cleared_at'] as String),
   );
 }
 
@@ -161,7 +166,7 @@ DayCell cellForStatus(DueStatus status) => switch (status) {
   DueStatus.onTime => DayCell.ok,
   DueStatus.late => DayCell.late,
   DueStatus.partial || DueStatus.partialOpen => DayCell.part,
-  DueStatus.unpaid => DayCell.miss,
+  DueStatus.missed => DayCell.miss,
   DueStatus.open => DayCell.due,
   DueStatus.rest => DayCell.rest,
   DueStatus.excused => DayCell.excused,
@@ -222,11 +227,14 @@ DayCell cellForStatus(DueStatus status) => switch (status) {
   }
 
   final nothingSent = due.sentInPeriod == 0 && due.kind == 'due' ? 'Nothing was sent that day. ' : '';
+  String cleared() => due.arrearsClearedAt == null
+      ? '; paid in full later'
+      : '; paid in full ${shortDate(toKigali(due.arrearsClearedAt!))} at ${kigaliTime(due.arrearsClearedAt!)}';
   return switch (due.status) {
     DueStatus.rest => ('$title · Rest day', 'No payment expected.'),
     DueStatus.excused => ('$title · Excused', 'Owes nothing.'),
-    DueStatus.onTime => ('$title · Paid on time', '${rwf(due.amountDue)} RWF. ${coveredBy()}'),
-    DueStatus.late => ('$title · Paid late', '$nothingSent${coveredBy()}'),
+    DueStatus.onTime => ('$title · Paid on time', '${rwf(due.amountDue)} RWF by $deadline. ${coveredBy()}'),
+    DueStatus.late => ('$title · Paid late', 'After the $deadline deadline, before $cutoff. $nothingSent${coveredBy()}'),
     DueStatus.open when due.dueDate.isBefore(today) => (
       '$title · Still open',
       'Nothing received yet. Money sent until $cutoff goes to this day first.',
@@ -243,13 +251,16 @@ DayCell cellForStatus(DueStatus status) => switch (status) {
     ),
     DueStatus.partial => (
       '$title · Partly paid',
-      '${rwf(due.amountPaid)} of ${rwf(due.amountDue)} paid. ${rwf(due.remaining)} RWF still owed.',
+      due.remaining > 0
+          ? '${rwf(due.paidByCutoff)} of ${rwf(due.amountDue)} by $cutoff. ${rwf(due.remaining)} RWF still owed.'
+          : '${rwf(due.paidByCutoff)} of ${rwf(due.amountDue)} by $cutoff${cleared()}.',
     ),
-    DueStatus.unpaid => (
-      '$title · Unpaid',
-      due.sentInPeriod > 0
-          ? 'The ${rwf(due.sentInPeriod)} sent that day went to other days, so this day is still open.'
-          : 'Nothing paid toward this day yet.',
+    DueStatus.missed => (
+      '$title · Missed',
+      due.remaining > 0
+          ? 'Nothing reached this day by $cutoff. ${rwf(due.remaining)} RWF still owed.'
+              '${due.sentInPeriod > 0 ? ' The ${rwf(due.sentInPeriod)} sent that day went to other days.' : ''}'
+          : 'Nothing reached this day by $cutoff${cleared()}.',
     ),
   };
 }

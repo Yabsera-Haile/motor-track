@@ -189,7 +189,7 @@ void main() {
         due(17, DueStatus.excused, kind: 'forgiven'),
         due(18, DueStatus.excused, kind: 'postponed'),
         due(19, DueStatus.excused, kind: 'forgiven'),
-        due(20, DueStatus.unpaid),
+        due(20, DueStatus.missed),
       ],
       payments: [ReportPayment(vehicleId: 'v', amount: 6000, day: DateTime(2026, 11, 16))],
       deposits: const [],

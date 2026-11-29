@@ -458,7 +458,7 @@ String managerDayLabel(ManagerDay? d) {
     DueStatus.partialOpen => 'Partly paid, still open',
     DueStatus.partial => 'Partly paid',
     DueStatus.open => 'Not paid yet',
-    DueStatus.unpaid => 'Unpaid',
+    DueStatus.missed => 'Missed',
     DueStatus.rest => 'Rest day',
     DueStatus.excused => 'Excused · ${d.excuseReason?.label ?? 'Other'}',
   };

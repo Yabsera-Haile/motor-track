@@ -188,7 +188,7 @@ void main() {
       DueDay(vehicleId: 'v', dueDate: DateTime(2026, 10, 28), status: DueStatus.onTime),
       DueDay(vehicleId: 'v', dueDate: DateTime(2026, 10, 30), status: DueStatus.late),
       DueDay(vehicleId: 'v', dueDate: DateTime(2026, 11, 1), status: DueStatus.rest),
-      DueDay(vehicleId: 'v', dueDate: DateTime(2026, 11, 2), status: DueStatus.unpaid),
+      DueDay(vehicleId: 'v', dueDate: DateTime(2026, 11, 2), status: DueStatus.missed),
       DueDay(vehicleId: 'v', dueDate: DateTime(2026, 11, 3), status: DueStatus.open),
     ], day);
     expect(cells, [DayCell.ok, DayCell.none, DayCell.late, DayCell.none, DayCell.rest, DayCell.miss, DayCell.due]);

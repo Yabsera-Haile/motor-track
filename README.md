@@ -2,7 +2,7 @@
 
 An internal Android app for a small motorbike rental business. Each driver pays a daily rent by MTN MoMo. Motor Track reads the M-Money SMS on the phone that receives the money, marks each driver as paid, alerts the team when someone is late or short, and reports on collections and bank deposits.
 
-**Version 0.9.0** · Android · Flutter app + free Supabase backend + Firebase push notifications
+**Version 0.9.1** · Android · Flutter app + free Supabase backend + Firebase push notifications
 
 <p>
   <img src="docs/screenshots/03-home.png" width="240" alt="Home screen: today's collection and vehicle cards">
@@ -99,7 +99,7 @@ There is no password or account. The team code is the key, so share it only with
   | **Rest day** | No payment expected today |
   | **Inactive** | The vehicle is switched off |
 
-  A red line such as **Also owes 6,000 from Wed 4 Nov** shows older debt. If today's money all went to older days, the card says so. The row of squares is the **last 7 days** (green on time, orange late or partial, red missed, grey rest day).
+  A red line such as **Also owes 6,000 from Wed 4 Nov** shows older debt. If today's money all went to older days, the card says so. The row of squares is the **last 7 days** (green on time, orange late or partial, red missed, grey rest day). On time means paid in full by the payment deadline in Settings; late, after it but before the Day missed time; missed, nothing by the Day missed time.
 - The **switch** turns a vehicle on or off. The **⋮** menu has Record cash payment, Message driver, Call, Edit and Delete. On the **Not paid** list, each card also has a **phone** button to call the driver straight away.
 - **+ Add vehicle** at the bottom right.
 
@@ -204,8 +204,9 @@ The **Reports** tab has two parts, **Collections** and **Deposits**.
 |---|---|
 | **Collected** | Money received in the period, against what was expected |
 | **Collection rate** | Collected ÷ expected |
-| **Days missed** | Due days with nothing paid toward them by their Day missed time |
-| **Paid late** | Days that were only cleared after their date |
+| **Days missed** | Due days with nothing paid toward them by their Day missed time (even if paid in full later) |
+| **Paid late** | Days paid in full after the payment deadline, but before the Day missed time |
+| **Partly paid** | Days with only part paid by the Day missed time (not counted as missed) |
 | **Owed now** | Everything overdue right now, from any date |
 | **Rest days** | Days with no payment expected |
 

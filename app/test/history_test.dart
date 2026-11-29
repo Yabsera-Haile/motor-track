@@ -37,8 +37,8 @@ void main() {
   group('a payment fills the closest day first', () {
     // Today is Tue 3 Nov; Mon 2 Nov is unpaid, and so are Fri 30 and Sat 31 Oct.
     final open = [
-      due(DateTime(2026, 10, 30), DueStatus.unpaid),
-      due(DateTime(2026, 10, 31), DueStatus.unpaid),
+      due(DateTime(2026, 10, 30), DueStatus.missed),
+      due(DateTime(2026, 10, 31), DueStatus.missed),
       due(DateTime(2026, 11, 2), DueStatus.open),
       due(DateTime(2026, 11, 3), DueStatus.open),
     ];
@@ -101,10 +101,10 @@ void main() {
     // Sent Tue 3 Nov 20:00; Day missed time 14:00 the next day.
     const grace = Duration(hours: 14);
     final dues = [
-      due(DateTime(2026, 10, 30), DueStatus.unpaid),
+      due(DateTime(2026, 10, 30), DueStatus.missed),
       due(DateTime(2026, 10, 31), DueStatus.late, paid: 6000),
       due(DateTime(2026, 11, 1), DueStatus.late, paid: 6000),
-      due(DateTime(2026, 11, 2), DueStatus.unpaid),
+      due(DateTime(2026, 11, 2), DueStatus.missed),
       due(DateTime(2026, 11, 3), DueStatus.open),
     ];
 
@@ -144,7 +144,8 @@ void main() {
 
   test('explains a late day and which payment covered it', () {
     final day = DateTime(2026, 10, 30);
-    final p = payment(12000, DateTime.utc(2026, 11, 2, 16, 44), [(day, 6000), (DateTime(2026, 10, 31), 6000)]);
+    // 03:00 on Sat 31: after Friday's 20:00 deadline, before its Day missed time (07:00).
+    final p = payment(12000, DateTime.utc(2026, 10, 31, 1, 0), [(day, 6000), (DateTime(2026, 10, 31), 6000)]);
     final (title, text) = describeDay(
       day,
       due(day, DueStatus.late, paid: 6000),
@@ -154,21 +155,44 @@ void main() {
       deadline: '20:00',
     );
     expect(title, 'Fri 30 Oct · Paid late');
-    expect(text, 'Nothing was sent that day. Covered by the 12,000 sent Mon 2 Nov at 18:44.');
+    expect(
+      text,
+      'After the 20:00 deadline, before 07:00 next day. Nothing was sent that day. Covered by the 12,000 sent Sat 31 Oct at 03:00.',
+    );
+  });
+
+  test('explains a missed day that was paid in full later', () {
+    final day = DateTime(2026, 10, 30);
+    final cleared = DueRow(
+      id: 'd30',
+      dueDate: day,
+      kind: 'due',
+      amountDue: 6000,
+      amountPaid: 6000,
+      status: DueStatus.missed,
+      sentInPeriod: 0,
+      arrearsClearedAt: DateTime.utc(2026, 11, 2, 16, 44),
+    );
+    final (title, text) = describeDay(day, cleared, const [], patrick, today: today, deadline: '20:00');
+    expect(title, 'Fri 30 Oct · Missed');
+    expect(text, 'Nothing reached this day by 07:00 next day; paid in full Mon 2 Nov at 18:44.');
   });
 
   test('explains an unpaid day whose money went to other days', () {
     final day = DateTime(2026, 11, 2);
     final (title, text) = describeDay(
       day,
-      due(day, DueStatus.unpaid, sent: 12000),
+      due(day, DueStatus.missed, sent: 12000),
       const [],
       patrick,
       today: today,
       deadline: '20:00',
     );
-    expect(title, 'Mon 2 Nov · Unpaid');
-    expect(text, 'The 12,000 sent that day went to other days, so this day is still open.');
+    expect(title, 'Mon 2 Nov · Missed');
+    expect(
+      text,
+      'Nothing reached this day by 07:00 next day. 6,000 RWF still owed. The 12,000 sent that day went to other days.',
+    );
   });
 
   test('explains yesterday while it can still be paid first', () {
