@@ -173,7 +173,7 @@ Alerts arrive as phone notifications on every team member's phone and are kept i
 | **Day missed** | At the Day missed time (e.g. 07:00 next day), one summary of the bikes that didn't pay in full. From then on that day is arrears |
 | **Payment received** | Each new payment, with what the driver still owes |
 | **Overpayment** | When a driver sends more than they owe; the extra becomes credit for the next days |
-| **Reader offline** | If the MoMo phone hasn't checked its SMS for 6 hours (daytime only) |
+| **Reader offline** | If a MoMo phone hasn't checked its SMS for the time set in Settings (6 hours by default; daytime only). With two Readers, each phone alerts on its own |
 
 An alert clears itself once the day is paid. If you move the deadline in Settings to a time that hasn't come yet, today's alert waits for the new time.
 
@@ -271,7 +271,7 @@ Also set **Android Settings → Apps → Motor Track → Battery → Unrestricte
 
 ### Everyday tips
 
-- Keep the MoMo phone **on, charged and online**. If it stops checking, everyone gets a "Reader offline" alert.
+- Keep the MoMo phone **on, charged and online**. If it stops checking, everyone gets a "Reader offline" alert. You can run two Readers (one per MoMo SIM): each has its own key, and the Home card shows each one, e.g. "Readers: Aline 2 min · Bob 7 h", with a phone in red once it has been quiet for the Reader offline time.
 - If MTN changes the wording of its SMS, the payments it couldn't read wait under Settings → Reader → **Needs review** on the MoMo phone. Tap **Check and save**: the app fills in what it found, you pick the bike and check each field. Nothing is saved until you do. To read the new wording by itself from then on, run **Set up Reader** again and use **Fix** on one of those messages.
 - Money from a name that is on no bike also lands in **Needs review** when it looks like rent: the amount is a whole number of a bike's rate (6,000, 12,000 …), or the surname matches a driver's MoMo name (MTN sometimes hides the first name as "XXX"). Save it with the box ticked and that name is read by itself from then on. If it isn't a driver, tap **Not a driver**: money from that name is skipped from then on (undo it at the bottom of the list). Other money from unknown names is skipped and only counted, under Settings → Reader. None of it leaves the phone.
 - Typing in a MoMo payment by hand? Add its **FT Id**: then the Reader won't count its SMS again. Without it, a MoMo payment of the same amount for the same bike within 12 hours raises a **Maybe counted twice** alert: remove one of the two payments, or tap **Both are real**.

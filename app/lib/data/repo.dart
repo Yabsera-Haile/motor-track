@@ -289,14 +289,6 @@ class Repo extends ChangeNotifier {
     _debounce = Timer(const Duration(milliseconds: 400), load);
   }
 
-  /// Minutes since the most recent Reader check, or null if there is no Reader.
-  int? get readerMinutesAgo {
-    final checks = devices.where((d) => d.isReader && d.lastCheckedAt != null).map((d) => d.lastCheckedAt!);
-    if (checks.isEmpty) return null;
-    final latest = checks.reduce((a, b) => a.isAfter(b) ? a : b);
-    return DateTime.now().difference(latest).inMinutes;
-  }
-
   /// This phone's member is the team's owner (excused days, ownership plans).
   bool get isOwner => (members.where((m) => m.id == me?.id).firstOrNull ?? me)?.isOwner ?? false;
 
