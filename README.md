@@ -460,7 +460,7 @@ tools/release.sh            # a new release
 tools/release.sh --rebuild  # the last release again, e.g. after a lost dist/ folder
 ```
 
-Before each release, raise `version:` in `pubspec.yaml` (both parts, e.g. `0.8.0+14` → `0.8.1+15`) and the version shown in Settings (`settings_screen.dart`). Then commit, run the script, and commit the updated `tools/last-release-version-code` it leaves behind.
+Before each release, raise `version:` in `pubspec.yaml` (both parts, e.g. `0.8.0+14` → `0.8.1+15`) and the version shown in Settings (`app/lib/version.dart`). Then commit, run the script, and commit the updated `tools/last-release-version-code` it leaves behind.
 
 Hand out `dist/motor-track-<version>-arm64-v8a-release.apk` (most phones), or the `armeabi-v7a` one for older 32-bit phones. `dist/motor-track-<version>.sha256` has their checksums.
 
