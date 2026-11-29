@@ -84,6 +84,29 @@ create policy "member reads self" on public.members for select to authenticated
 drop policy "team reads settings" on public.settings;
 create policy "team reads settings" on public.settings for select to authenticated using ((select private.is_team()));
 
+-- Balances are money: a manager may read her own member row (above), so the
+-- view itself is closed to anyone but owners and members.
+create or replace view public.v_member_balances with (security_invoker = true) as
+select
+  m.id as member_id,
+  m.name,
+  m.momo_number,
+  coalesce(r.received, 0)::integer as received,
+  coalesce(dp.deposited, 0)::integer as deposited,
+  coalesce(dp.fees, 0)::integer as fees,
+  (coalesce(r.received, 0) - coalesce(dp.deposited, 0) - coalesce(dp.fees, 0))::integer as held
+from public.members m
+left join lateral (
+  select sum(p.amount) as received
+  from public.payments p join public.vehicles v on v.id = p.vehicle_id
+  where p.held_by_member_id = m.id and p.deleted_at is null and v.deleted_at is null
+) r on true
+left join lateral (
+  select sum(x.amount) as deposited, sum(x.fee) as fees from public.deposits x
+  where x.member_id = m.id and x.deleted_at is null
+) dp on true
+where (select private.is_member());
+
 -- A manager phone gets notifications too (the day-wording ones).
 create or replace function public.register_push(p_token text, p_platform text default 'android') returns jsonb
 language plpgsql security definer set search_path = '' as $$
