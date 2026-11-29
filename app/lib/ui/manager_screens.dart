@@ -289,10 +289,40 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
   late Future<(Map<DateTime, ManagerDay>, List<DateTime>)> _data = _load();
   DateTime? _selected;
 
-  Future<(Map<DateTime, ManagerDay>, List<DateTime>)> _load() async => (
-    await widget.repo.managerCalendar(widget.bikeId, _days.first, _days.last),
-    await widget.repo.managerPaymentTimes(widget.bikeId),
-  );
+  /// null: the last 5 weeks as a calendar grid; otherwise a longer period as day squares.
+  ManagerPeriod? _period;
+  (DateTime, DateTime)? _custom;
+
+  (DateTime, DateTime) get _calendarRange => _period == null
+      ? (_days.first, _days.last)
+      : managerRange(
+          _period!,
+          kigaliToday(),
+          firstDay: widget.repo.managerBike(widget.bikeId)?.startDate ?? kigaliToday(),
+          custom: _custom,
+        );
+
+  Future<(Map<DateTime, ManagerDay>, List<DateTime>)> _load() async {
+    final (from, to) = _calendarRange;
+    return (
+      await widget.repo.managerCalendar(widget.bikeId, from, to),
+      await widget.repo.managerPaymentTimes(widget.bikeId),
+    );
+  }
+
+  Future<void> _pickPeriod(ManagerPeriod? p) async {
+    if (p == ManagerPeriod.custom) {
+      final start = widget.repo.managerBike(widget.bikeId)?.startDate ?? kigaliToday();
+      final r = await showDateRangePicker(context: context, firstDate: start, lastDate: kigaliToday());
+      if (r == null) return;
+      _custom = (dateOnly(r.start), dateOnly(r.end));
+    }
+    setState(() {
+      _period = p;
+      _selected = null;
+      _data = _load();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -383,30 +413,72 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Text('Last 5 weeks', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                ChoiceChip(
+                                  label: const Text('Last 5 weeks'),
+                                  selected: _period == null,
+                                  onSelected: (_) => _pickPeriod(null),
+                                ),
+                                for (final p in ManagerPeriod.values)
+                                  ChoiceChip(
+                                    label: Text(p.label),
+                                    selected: _period == p,
+                                    onSelected: (_) => _pickPeriod(p),
+                                  ),
+                              ],
+                            ),
                             const SizedBox(height: 12),
-                            for (var w = 0; w < 5; w++)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 6),
-                                child: Row(
-                                  children: [
-                                    for (var i = 0; i < 7; i++)
-                                      Expanded(
-                                        child: Padding(
-                                          padding: EdgeInsets.only(left: i == 0 ? 0 : 6),
-                                          child: _DaySquare(
-                                            day: _days[w * 7 + i],
-                                            cell: calendar[_days[w * 7 + i]] == null
-                                                ? (_days[w * 7 + i].isAfter(today) ? DayCell.future : DayCell.none)
-                                                : cellForManagerStatus(calendar[_days[w * 7 + i]]!.status),
-                                            selected: _days[w * 7 + i] == selected,
-                                            onTap: () => setState(() => _selected = _days[w * 7 + i]),
-                                          ),
+                            if (_period != null)
+                              Wrap(
+                                spacing: 4,
+                                runSpacing: 4,
+                                children: [
+                                  for (final d in calendar.values.toList()..sort((a, b) => a.date.compareTo(b.date)))
+                                    GestureDetector(
+                                      onTap: () => setState(() => _selected = d.date),
+                                      child: Container(
+                                        width: 16,
+                                        height: 16,
+                                        decoration: BoxDecoration(
+                                          color: _cellColor(d.cell),
+                                          borderRadius: BorderRadius.circular(3),
+                                          // Selected: blue. Missed, paid later: a red outline instead of solid red.
+                                          border: d.date == selected
+                                              ? Border.all(color: Palette.blue, width: 2)
+                                              : d.cell == DayCell.missPaid
+                                              ? Border.all(color: Palette.missLine, width: 2)
+                                              : null,
                                         ),
                                       ),
-                                  ],
-                                ),
+                                    ),
+                                ],
                               ),
+                            if (_period == null)
+                              for (var w = 0; w < 5; w++)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: Row(
+                                    children: [
+                                      for (var i = 0; i < 7; i++)
+                                        Expanded(
+                                          child: Padding(
+                                            padding: EdgeInsets.only(left: i == 0 ? 0 : 6),
+                                            child: _DaySquare(
+                                              day: _days[w * 7 + i],
+                                              cell: calendar[_days[w * 7 + i]] == null
+                                                  ? (_days[w * 7 + i].isAfter(today) ? DayCell.future : DayCell.none)
+                                                  : calendar[_days[w * 7 + i]]!.cell,
+                                              selected: _days[w * 7 + i] == selected,
+                                              onTap: () => setState(() => _selected = _days[w * 7 + i]),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
                             const SizedBox(height: 8),
                             Text(
                               '${weekdayShort[selected.weekday - 1]} ${shortDate(selected)} · ${managerDayLabel(day)}',
@@ -449,6 +521,19 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
   }
 }
 
+/// The fill colour of a small day square (longer calendar periods).
+Color _cellColor(DayCell c) => switch (c) {
+  DayCell.ok => Palette.ok,
+  DayCell.late => Palette.late,
+  DayCell.part => Palette.lateLine,
+  DayCell.miss => Palette.missLine,
+  DayCell.missPaid => Palette.surface,
+  DayCell.rest => Palette.rest,
+  DayCell.excused => Palette.excusedInk,
+  DayCell.due => Palette.ink,
+  DayCell.none || DayCell.future => Palette.control,
+};
+
 /// "Paid on time", "Partly paid", "Excused · Sick"… for a tapped day.
 String managerDayLabel(ManagerDay? d) {
   if (d == null) return 'Nothing due';
@@ -458,6 +543,8 @@ String managerDayLabel(ManagerDay? d) {
     DueStatus.partialOpen => 'Partly paid, still open',
     DueStatus.partial => 'Partly paid',
     DueStatus.open => 'Not paid yet',
+    DueStatus.missed when d.paidLaterAt != null =>
+      'Missed · paid ${shortDate(toKigali(d.paidLaterAt!))} ${kigaliTime(d.paidLaterAt!)}',
     DueStatus.missed => 'Missed',
     DueStatus.rest => 'Rest day',
     DueStatus.excused => 'Excused · ${d.excuseReason?.label ?? 'Other'}',
@@ -478,6 +565,7 @@ class _DaySquare extends StatelessWidget {
       DayCell.late => (Palette.late, Palette.ink, null),
       DayCell.part => (Palette.warnBg, Palette.warn, Border.all(color: Palette.lateLine, width: 2)),
       DayCell.miss => (Palette.missFill, Palette.bad, Border.all(color: Palette.missLine, width: 2)),
+      DayCell.missPaid => (Palette.surface, Palette.bad, Border.all(color: Palette.missLine, width: 2)),
       DayCell.rest => (Palette.rest, Palette.ink2, null),
       DayCell.excused => (Palette.excused, Palette.excusedInk, Border.all(color: Palette.excusedInk)),
       DayCell.due => (Palette.surface, Palette.ink, Border.all(color: Palette.ink, width: 2)),
@@ -522,18 +610,40 @@ class ManagerReportsScreen extends StatefulWidget {
 }
 
 class _ManagerReportsScreenState extends State<ManagerReportsScreen> {
-  int _weeks = 4;
+  ManagerPeriod _period = ManagerPeriod.thisMonth;
+  (DateTime, DateTime)? _custom;
   Future<List<ManagerReportRow>>? _rows;
 
+  (DateTime, DateTime) get _range =>
+      managerRange(_period, kigaliToday(), firstDay: firstBikeStart(widget.repo.managerBikes), custom: _custom);
+
   Future<List<ManagerReportRow>> _load() {
-    final today = kigaliToday();
-    final monday = today.subtract(Duration(days: today.weekday - 1));
-    return widget.repo.managerReport(monday.subtract(Duration(days: 7 * (_weeks - 1))), today);
+    final (from, to) = _range;
+    return widget.repo.managerReport(from, to);
+  }
+
+  Future<void> _pick(ManagerPeriod p) async {
+    if (p == ManagerPeriod.custom) {
+      final today = kigaliToday();
+      final r = await showDateRangePicker(
+        context: context,
+        firstDate: firstBikeStart(widget.repo.managerBikes),
+        lastDate: today,
+        initialDateRange: DateTimeRange(start: _range.$1, end: _range.$2),
+      );
+      if (r == null) return;
+      _custom = (dateOnly(r.start), dateOnly(r.end));
+    }
+    setState(() {
+      _period = p;
+      _rows = _load();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     if (widget.visible) _rows ??= _load();
+    final (from, to) = _range;
     return Scaffold(
       appBar: AppBar(title: const Text('Reports')),
       body: RefreshIndicator(
@@ -544,24 +654,11 @@ class _ManagerReportsScreenState extends State<ManagerReportsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final w in const [1, 4, 12])
-                  ChoiceChip(
-                    label: Text(w == 1 ? 'This week' : 'Last $w weeks'),
-                    selected: _weeks == w,
-                    onSelected: (_) => setState(() {
-                      _weeks = w;
-                      _rows = _load();
-                    }),
-                  ),
-              ],
-            ),
+            ManagerPeriodChips(selected: _period, onSelected: _pick),
             const SizedBox(height: 6),
-            const Text(
-              'In percent of the days due. Rest and excused days don\'t count.',
-              style: TextStyle(fontSize: 13, color: Palette.ink2),
+            Text(
+              '${shortDate(from)} to ${shortDate(to)}. In percent of the days due; rest and excused days don\'t count.',
+              style: const TextStyle(fontSize: 13, color: Palette.ink2),
             ),
             const SizedBox(height: 10),
             FutureBuilder<List<ManagerReportRow>>(
@@ -583,6 +680,27 @@ class _ManagerReportsScreenState extends State<ManagerReportsScreen> {
       ),
     );
   }
+}
+
+/// The earliest start among the bikes (for All time); today if there are none.
+DateTime firstBikeStart(List<ManagerBike> bikes) =>
+    bikes.isEmpty ? kigaliToday() : bikes.map((b) => b.startDate).reduce((a, b) => a.isBefore(b) ? a : b);
+
+/// This week · This month · Last 3 months · Last 12 months · All time · Custom.
+class ManagerPeriodChips extends StatelessWidget {
+  const ManagerPeriodChips({super.key, required this.selected, required this.onSelected});
+  final ManagerPeriod selected;
+  final ValueChanged<ManagerPeriod> onSelected;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 4,
+    children: [
+      for (final p in ManagerPeriod.values)
+        ChoiceChip(label: Text(p.label), selected: selected == p, onSelected: (_) => onSelected(p)),
+    ],
+  );
 }
 
 String pct(int? p) => p == null ? '–' : '$p%';

@@ -107,7 +107,8 @@ select is(jsonb_array_length(public.manager_bikes()), 1, 'manager_bikes: the bik
 select is(public.manager_bikes() -> 0 -> 'owed', '[{"date": "2026-11-17", "status": "partial"}]'::jsonb,
   'manager_bikes: owes part of Tue 17, by date and status only');
 select is(public.manager_bikes() -> 0 -> 'today' ->> 'status', 'open', 'manager_bikes: today is open');
-select ok(public.manager_bikes()::text !~ '(6000|3000|9000|amount|credit|paid|rwf)',
+-- (paid_later_at is a time, not an amount: its name is left out of the scan, its value is not.)
+select ok(replace(public.manager_bikes()::text, '"paid_later_at"', '') !~ '(6000|3000|9000|amount|credit|paid|rwf)',
   'manager_bikes: no amount, credit or payment figure anywhere');
 select is(jsonb_array_length(public.manager_calendar('b1000000-0000-0000-0000-000000000001', '2026-11-16', '2026-11-18')), 3,
   'manager_calendar: three days');

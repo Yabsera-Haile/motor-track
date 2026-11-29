@@ -242,6 +242,7 @@ class DaySquare extends StatelessWidget {
       DayCell.ok => _box(Palette.ok, null, r),
       DayCell.late => _box(Palette.late, null, r),
       DayCell.miss => _box(Palette.missFill, Border.all(color: Palette.missLine, width: 1.5), r),
+      DayCell.missPaid => _box(Palette.surface, Border.all(color: Palette.missLine, width: 1.5), r),
       DayCell.rest => _box(Palette.rest, null, r),
       DayCell.excused => _box(Palette.excused, Border.all(color: Palette.excusedInk), r),
       DayCell.due => _box(Palette.surface, Border.all(color: Palette.ink, width: 1.5), r),

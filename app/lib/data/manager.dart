@@ -8,9 +8,12 @@ import 'models.dart';
 
 /// One day, as the manager_* functions return it.
 class ManagerDay {
-  const ManagerDay({required this.date, required this.status, this.excuseReason, this.excuseKind});
+  const ManagerDay({required this.date, required this.status, this.excuseReason, this.excuseKind, this.paidLaterAt});
   final DateTime date;
   final DueStatus status;
+
+  /// A missed day paid in full later: when (a time, never an amount).
+  final DateTime? paidLaterAt;
   final ExcuseReason? excuseReason;
   final ExcuseKind? excuseKind;
 
@@ -19,7 +22,10 @@ class ManagerDay {
     status: dueStatusFromDb(j['status'] as String? ?? 'rest'),
     excuseReason: j['excuse_reason'] == null ? null : ExcuseReason.fromDb(j['excuse_reason'] as String),
     excuseKind: j['excuse_reason'] == null ? null : ExcuseKind.fromDb(j['excuse_kind'] as String?),
+    paidLaterAt: j['paid_later_at'] == null ? null : DateTime.parse(j['paid_later_at'] as String),
   );
+
+  DayCell get cell => dayCell(status, paidLater: paidLaterAt != null);
 
   bool get partlyPaid => status == DueStatus.partial || status == DueStatus.partialOpen;
 
@@ -173,23 +179,15 @@ CardState describeManagerCard(
 
 /// The 7-day strip.
 List<DayCell> managerLastSeven(List<ManagerDay> days, DateTime today) {
-  final byDate = {for (final d in days) d.date: d.status};
+  final byDate = {for (final d in days) d.date: d};
   return List.generate(7, (i) {
     final day = today.subtract(Duration(days: 6 - i));
     final s = byDate[DateTime(day.year, day.month, day.day)];
-    return s == null ? DayCell.none : cellForManagerStatus(s);
+    return s == null ? DayCell.none : s.cell;
   });
 }
 
-DayCell cellForManagerStatus(DueStatus s) => switch (s) {
-  DueStatus.onTime => DayCell.ok,
-  DueStatus.late => DayCell.late,
-  DueStatus.partial || DueStatus.partialOpen => DayCell.part,
-  DueStatus.missed => DayCell.miss,
-  DueStatus.open => DayCell.due,
-  DueStatus.rest => DayCell.rest,
-  DueStatus.excused => DayCell.excused,
-};
+DayCell cellForManagerStatus(DueStatus s) => dayCell(s);
 
 /// A row of the manager's report (manager_report()): percentages only.
 class ManagerReportRow {
@@ -292,3 +290,32 @@ String managerMessage(ManagerBike b, DateTime today, {String language = 'both'})
     _ => '$rw\n\n$en',
   };
 }
+
+/// The periods a manager can pick for reports and the calendar.
+enum ManagerPeriod {
+  thisWeek('This week'),
+  thisMonth('This month'),
+  last3Months('Last 3 months'),
+  last12Months('Last 12 months'),
+  allTime('All time'),
+  custom('Custom');
+
+  const ManagerPeriod(this.label);
+  final String label;
+}
+
+/// The dates [p] covers, up to [today]. [firstDay] is the earliest bike start (for All time);
+/// [custom] the dates picked for Custom (clamped to [today]).
+(DateTime, DateTime) managerRange(
+  ManagerPeriod p,
+  DateTime today, {
+  required DateTime firstDay,
+  (DateTime, DateTime)? custom,
+}) => switch (p) {
+  ManagerPeriod.thisWeek => (today.subtract(Duration(days: today.weekday - 1)), today),
+  ManagerPeriod.thisMonth => (DateTime(today.year, today.month), today),
+  ManagerPeriod.last3Months => (DateTime(today.year, today.month - 3, today.day + 1), today),
+  ManagerPeriod.last12Months => (DateTime(today.year - 1, today.month, today.day + 1), today),
+  ManagerPeriod.allTime => (firstDay.isAfter(today) ? today : firstDay, today),
+  ManagerPeriod.custom => (custom?.$1 ?? today, custom == null || custom.$2.isAfter(today) ? today : custom.$2),
+};

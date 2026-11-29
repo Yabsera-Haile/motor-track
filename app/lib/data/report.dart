@@ -154,12 +154,16 @@ class ReportDue {
     required this.status,
     this.paidByCutoff = 0,
     this.excuseKind,
+    this.paidLaterAt,
   });
 
   final String vehicleId;
   final DateTime day;
   final int amountDue;
   final DueStatus status;
+
+  /// A missed day paid in full later: when.
+  final DateTime? paidLaterAt;
 
   /// forgiven or postponed, for an excused day.
   final String? excuseKind;
@@ -168,7 +172,7 @@ class ReportDue {
   /// What reached this day from payments sent before its Day missed time.
   final int paidByCutoff;
 
-  static const columns = 'vehicle_id, due_date, amount_due, status, paid_by_cutoff, excuse_kind';
+  static const columns = 'vehicle_id, due_date, amount_due, status, paid_by_cutoff, excuse_kind, arrears_cleared_at';
 
   factory ReportDue.fromRow(Map<String, dynamic> r) => ReportDue(
     vehicleId: r['vehicle_id'] as String,
@@ -177,6 +181,7 @@ class ReportDue {
     status: dueStatusFromDb(r['status'] as String),
     paidByCutoff: (r['paid_by_cutoff'] as num).toInt(),
     excuseKind: r['excuse_kind'] as String?,
+    paidLaterAt: r['arrears_cleared_at'] == null ? null : DateTime.parse(r['arrears_cleared_at'] as String),
   );
 
   bool get isRest => status == DueStatus.rest;
@@ -413,7 +418,7 @@ class CollectionsReport {
       for (final v in chosen)
         v.id: [
           for (final day in period.days)
-            if (byDay[(v.id, day)] case final d?) cellForStatus(d.status) else DayCell.none,
+            if (byDay[(v.id, day)] case final d?) cellForStatus(d.status, paidLater: d.paidLaterAt != null) else DayCell.none,
         ],
     };
 

@@ -233,4 +233,15 @@ void main() {
     );
     expect([s.collected, s.expected, s.paidCount, s.partialCount, s.notYetCount], [9000, 12000, 1, 1, 0]);
   });
+
+  test('the 7-day strip: missed and paid later is its own square', () {
+    final d = DateTime(2026, 11, 3);
+    final cells = lastSevenDays([
+      DueDay(vehicleId: 'v', dueDate: DateTime(2026, 11, 1), status: DueStatus.missed),
+      DueDay(vehicleId: 'v', dueDate: DateTime(2026, 11, 2), status: DueStatus.missed, paidLaterAt: DateTime.utc(2026, 11, 3, 16)),
+    ], d);
+    expect(cells.sublist(4, 6), [DayCell.miss, DayCell.missPaid]);
+    expect(DueDay.fromRow({'vehicle_id': 'v', 'due_date': '2026-11-02', 'status': 'missed', 'arrears_cleared_at': '2026-11-03T16:00:00Z'})
+        .paidLaterAt, DateTime.utc(2026, 11, 3, 16));
+  });
 }

@@ -174,8 +174,14 @@ void main() {
       arrearsClearedAt: DateTime.utc(2026, 11, 2, 16, 44),
     );
     final (title, text) = describeDay(day, cleared, const [], patrick, today: today, deadline: '20:00');
-    expect(title, 'Fri 30 Oct · Missed');
-    expect(text, 'Nothing reached this day by 07:00 next day; paid in full Mon 2 Nov at 18:44.');
+    expect(title, 'Fri 30 Oct · Missed · paid Mon 2 Nov 18:44');
+    expect(text, 'Nothing reached this day by 07:00 next day, so it went into arrears; it was paid in full later.');
+    expect(calendarCell(day, cleared, patrick, today), DayCell.missPaid, reason: 'a red outline, not solid red');
+  });
+
+  test('a missed day still owed stays solid red', () {
+    final day = DateTime(2026, 10, 30);
+    expect(calendarCell(day, due(day, DueStatus.missed), patrick, today), DayCell.miss);
   });
 
   test('explains an unpaid day whose money went to other days', () {
