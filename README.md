@@ -2,7 +2,7 @@
 
 An internal Android app for a small motorbike rental business. Each driver pays a daily rent by MTN MoMo. Motor Track reads the M-Money SMS on the phone that receives the money, marks each driver as paid, alerts the team when someone is late or short, and reports on collections and bank deposits.
 
-**Version 0.9.2** · Android · Flutter app + free Supabase backend + Firebase push notifications
+**Version 0.10.0** · Android · Flutter app + free Supabase backend + Firebase push notifications
 
 <p>
   <img src="docs/screenshots/03-home.png" width="240" alt="Home screen: today's collection and vehicle cards">
@@ -73,12 +73,14 @@ The app isn't on the Play Store (Google doesn't allow apps that read SMS unless 
 1. A few intro pages explain the app. Tap **Allow notifications** when asked, so alerts can reach you.
 2. **Is this the MoMo phone?** Answer **Yes** only on the phone whose MoMo number drivers pay into. This takes you to [Reader setup](#11-setting-up-the-momo-phone-the-reader). Everyone else taps **No**.
 3. **Join your team:**
-   - First time: choose **I'm new**, type the **team code** and your name. You join as a **manager** (see below) until an owner changes your role.
+   - First time: choose **I'm new**, type the **team code** and your name. An **owner has to approve** you (they get a notification); the phone waits until then, for up to a day. You join as a **manager** (see below) until an owner changes your role. (The very first person on a brand-new team, before there is any owner, joins straight away.)
    - Reinstalled or on a new phone: choose **I've joined before**, type the team code, tap **Find my name** and pick yourself. An **owner has to approve** the new phone (they get a notification); the phone waits until then, for up to a day. A new phone claiming to be an owner needs the *other* owner's approval. Your past payments and deposits stay linked to you.
 
 There is no password or account. The team code is the key, so share it only with the team.
 
 **Roles.** **Owners** can do everything, including approving phones, changing roles, removing people and signing phones out (Settings → **Manage team**). **Members** run the bikes and money as always, but can't excuse days, change roles or approve phones. **Managers** see Home, the bikes and their statuses, a driver's 5-week calendar (colours only), reports in percentages, and "not paid by 20:00" and Day missed alerts. They can **Call** and **Message** drivers. They never see an amount: cards say "Owes 1 day (Mon)" or "Owes part of Mon", payments show only their time, and messages and notifications use days ("RD 202 B didn't pay for Mon"). They have no Deposits page and change nothing; their Settings has only **Sign out** and the version. The database itself enforces all of this, not just the app.
+
+**Website accounts** (0.10.0, for managers). The website itself comes in a later version; the accounts and their rules are ready. Nobody can sign up for the website: an owner adds a manager's **Gmail address** in Settings → **Manage team** → **Website accounts**, and that manager signs in with Google using the same address. Any other Google account is refused. A website account sees exactly what a manager's phone sees, never an amount. It is signed out after **7 days without use**, and an owner can **sign it out** at once from the phone, or **switch it off** for good. Removing the person from the team switches it off too. Owners use the phone app only.
 
 ### 3. Home: today at a glance
 
@@ -259,7 +261,7 @@ Tap a deposit in the history to see it in full or remove it if it was a mistake.
   - **Payment deadline** (default 20:00) and **Day missed at** (default 07:00 next day; from 23:00 the same day to 14:00 the next). Until the Day missed time, money sent fills the previous day first; then that day counts as missed. These are shared by the whole team.
   - **Payment notifications**, **Overpayment alerts** and **Reader offline alert** switches.
 - **Messages to drivers:** edit the three message templates. Words in `{curly brackets}` such as `{name}` and `{amount}` are filled in automatically.
-- **Team:** the members and their MoMo numbers. Owners also get **Manage team**: approve or reject new phones, make someone owner, member or manager, remove someone (all their phones are signed out; their history stays), sign out any phone (for a lost or stolen phone), and the log of all of it. Demoting or removing an owner needs the other owner's approval; the team always keeps at least one owner.
+- **Team:** the members and their MoMo numbers. Owners also get **Manage team**: approve or reject new phones, make someone owner, member or manager, remove someone (all their phones are signed out; their history stays), sign out any phone (for a lost or stolen phone), add, sign out or switch off website accounts, and the log of all of it. Demoting or removing an owner needs the other owner's approval; the team always keeps at least one owner.
 
 ### 11. Setting up the MoMo phone (the Reader)
 
@@ -308,7 +310,7 @@ flowchart LR
 - **The database does the bookkeeping.** Daily dues, closest-day-first allocation, statuses and alerts all run inside Postgres, so every phone shows the same numbers and nothing depends on one phone being on.
 - **A scheduled job runs every 5 minutes** (`private.tick()`): it creates the day's dues, runs the deadline and day-missed checks and watches the Reader.
 - **Alerts become push notifications** through a small Edge Function that sends them with Firebase Cloud Messaging.
-- **Security:** row-level security on every table. A phone can read or write only after joining with the team code (it gets an invisible anonymous sign-in). All times use Africa/Kigali.
+- **Security:** row-level security on every table. A phone can read or write only after joining with the team code (it gets an invisible anonymous sign-in). Sign-ups other than these anonymous ones are refused by a Supabase Auth hook; website accounts exist only when an owner creates them (an Edge Function with the service role key, which never leaves the server). All times use Africa/Kigali.
 
 ---
 
@@ -437,7 +439,14 @@ Database rules (needs the local backend running):
 npx supabase@3.0.0 test db
 ```
 
-GitHub runs the same tests on every pull request that changes `supabase/` (and on pushes to `main`); see [.github/workflows/db-tests.yml](.github/workflows/db-tests.yml).
+The website accounts end to end: the real local Auth server, the sign-up hook and the `create-account` / `disable-account` Edge Functions (needs `supabase start` with edge-runtime, Node 22):
+
+```bash
+eval "$(npx supabase@3.0.0 status -o env)"; export API_URL PUBLISHABLE_KEY SECRET_KEY
+node --test supabase/tests/functions/web_accounts.test.mjs
+```
+
+GitHub runs both on every pull request that changes `supabase/` (and on pushes to `main`); see [.github/workflows/db-tests.yml](.github/workflows/db-tests.yml).
 
 App logic:
 
@@ -507,6 +516,19 @@ The real data lives in a Supabase project on the free plan. Firebase (free Spark
    - Check with Settings → Test notification in the app. It reaches every phone that has opened 0.4.0 or later.
 
    To change the push secret, repeat the last two steps with a new value. The old one stops working.
+
+### Website accounts (0.10.0)
+
+Once, in the Supabase dashboard, after `db push` has created `public.hook_before_user_created`:
+
+1. **Authentication → Sign In / Providers → Email**: turn on **Confirm email**.
+2. **Authentication → Auth Hooks → Add hook → Before User Created**: type **Postgres**, schema `public`, function `hook_before_user_created`. Leave **Allow new users to sign up** and **anonymous sign-ins** on: the phones still need them, and the hook refuses everyone else.
+3. Deploy the two owner functions (the service role key is already in every function's environment; nothing to set):
+   `npx supabase@3.0.0 functions deploy create-account --use-api --no-verify-jwt`
+   `npx supabase@3.0.0 functions deploy disable-account --use-api --no-verify-jwt`
+   (`--no-verify-jwt`: they check the caller's session themselves; the gateway check doesn't accept the new signing keys.)
+
+Google sign-in itself is set up with the website.
 
 ### Deploying a database change
 
