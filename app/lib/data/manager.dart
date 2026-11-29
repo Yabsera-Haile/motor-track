@@ -292,3 +292,32 @@ String managerMessage(ManagerBike b, DateTime today, {String language = 'both'})
     _ => '$rw\n\n$en',
   };
 }
+
+/// The periods a manager can pick for reports and the calendar.
+enum ManagerPeriod {
+  thisWeek('This week'),
+  thisMonth('This month'),
+  last3Months('Last 3 months'),
+  last12Months('Last 12 months'),
+  allTime('All time'),
+  custom('Custom');
+
+  const ManagerPeriod(this.label);
+  final String label;
+}
+
+/// The dates [p] covers, up to [today]. [firstDay] is the earliest bike start (for All time);
+/// [custom] the dates picked for Custom (clamped to [today]).
+(DateTime, DateTime) managerRange(
+  ManagerPeriod p,
+  DateTime today, {
+  required DateTime firstDay,
+  (DateTime, DateTime)? custom,
+}) => switch (p) {
+  ManagerPeriod.thisWeek => (today.subtract(Duration(days: today.weekday - 1)), today),
+  ManagerPeriod.thisMonth => (DateTime(today.year, today.month), today),
+  ManagerPeriod.last3Months => (DateTime(today.year, today.month - 3, today.day + 1), today),
+  ManagerPeriod.last12Months => (DateTime(today.year - 1, today.month, today.day + 1), today),
+  ManagerPeriod.allTime => (firstDay.isAfter(today) ? today : firstDay, today),
+  ManagerPeriod.custom => (custom?.$1 ?? today, custom == null || custom.$2.isAfter(today) ? today : custom.$2),
+};

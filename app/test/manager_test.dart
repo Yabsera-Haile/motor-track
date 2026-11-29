@@ -163,4 +163,24 @@ void main() {
       expect(Member.fromRow({'id': 'g', 'name': 'Grace', 'removed_at': '2026-11-18T10:00:00Z'}).removed, isTrue);
     });
   });
+
+  group('the manager\'s periods', () {
+    final today = DateTime(2026, 11, 18); // Wed
+    final first = DateTime(2026, 1, 10);
+    (DateTime, DateTime) r(ManagerPeriod p, {(DateTime, DateTime)? custom}) =>
+        managerRange(p, today, firstDay: first, custom: custom);
+
+    test('this week, this month, the last 3 and 12 months', () {
+      expect(r(ManagerPeriod.thisWeek), (DateTime(2026, 11, 16), today));
+      expect(r(ManagerPeriod.thisMonth), (DateTime(2026, 11, 1), today));
+      expect(r(ManagerPeriod.last3Months), (DateTime(2026, 8, 19), today));
+      expect(r(ManagerPeriod.last12Months), (DateTime(2025, 11, 19), today));
+    });
+
+    test('all time starts with the first bike; custom stops at today', () {
+      expect(r(ManagerPeriod.allTime), (first, today));
+      expect(r(ManagerPeriod.custom, custom: (DateTime(2026, 3, 1), DateTime(2027, 1, 1))), (DateTime(2026, 3, 1), today));
+      expect(r(ManagerPeriod.custom), (today, today), reason: 'nothing picked yet');
+    });
+  });
 }
