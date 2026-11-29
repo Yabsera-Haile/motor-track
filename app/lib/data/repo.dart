@@ -146,7 +146,10 @@ class Repo extends ChangeNotifier {
 
   /// Per bike and week or month ([grain]: week, month), from [from] to [to].
   Future<List<PeriodRow>> ownerReport(DateTime from, DateTime to, {String grain = 'week'}) async {
-    final rows = await client.rpc('owner_report', params: {'p_from': isoDate(from), 'p_to': isoDate(to), 'p_grain': grain});
+    final rows = await client.rpc(
+      'owner_report',
+      params: {'p_from': isoDate(from), 'p_to': isoDate(to), 'p_grain': grain},
+    );
     return [for (final r in (rows as List? ?? const [])) PeriodRow.fromJson((r as Map).cast())];
   }
 
@@ -199,15 +202,46 @@ class Repo extends ChangeNotifier {
       _teamCall('set_member_role', {'p_member_id': memberId, 'p_role': role});
   Future<String> removeMember(String memberId) => _teamCall('remove_member', {'p_member_id': memberId});
   Future<String> signOutDevice(String deviceId) => _teamCall('sign_out_device', {'p_device_id': deviceId});
-  Future<String> decideRequest(String requestId, {required bool approve, bool signOutOld = false}) => _teamCall(
-    'decide_team_request',
-    {'p_request_id': requestId, 'p_approve': approve, 'p_sign_out_old': signOutOld},
-  );
+  Future<String> decideRequest(String requestId, {required bool approve, bool signOutOld = false}) =>
+      _teamCall('decide_team_request', {'p_request_id': requestId, 'p_approve': approve, 'p_sign_out_old': signOutOld});
 
   Future<String> _teamCall(String fn, Map<String, dynamic> params) async {
     final res = await client.rpc(fn, params: params);
     await load();
     return (res as Map)['status'] as String? ?? 'unknown';
+  }
+
+  // ---- Website accounts (owners) ----
+
+  /// The website accounts (owners only; empty for anyone else).
+  Future<List<WebAccount>> webAccounts() async {
+    final rows = await client.rpc('web_accounts');
+    return [for (final r in (rows as List? ?? const [])) WebAccount.fromJson((r as Map).cast())];
+  }
+
+  /// A website account for [email]: for [memberId] (a manager already on the
+  /// team) or a new manager called [name]. Returns the status: ok,
+  /// email_taken, invalid_email, name_taken, has_web_account, too_many...
+  Future<String> createWebAccount({required String email, String? memberId, String? name}) =>
+      _ownerFunction('create-account', {
+        'email': email,
+        if (memberId != null) 'member_id': memberId else ...{'name': name, 'role': 'manager'},
+      });
+
+  /// Switches a website account off for good (signed out, can't sign in again).
+  Future<String> disableWebAccount(String userId) => _ownerFunction('disable-account', {'user_id': userId});
+
+  /// Signs a website account out everywhere, now. It can sign in again.
+  Future<String> signOutWebAccount(String userId) => _teamCall('sign_out_web_account', {'p_user_id': userId});
+
+  Future<String> _ownerFunction(String name, Map<String, dynamic> body) async {
+    try {
+      final res = await client.functions.invoke(name, body: body);
+      return (res.data as Map?)?['status'] as String? ?? 'unknown';
+    } on FunctionException catch (e) {
+      final details = e.details;
+      return details is Map ? details['status'] as String? ?? 'error' : 'error';
+    }
   }
 
   /// For a phone waiting after "I've joined before": pending, approved, rejected, expired or none.
@@ -885,6 +919,7 @@ String joinErrorMessage(String code) => switch (code) {
   'member_not_found' => 'That name is no longer on the team.',
   'approval_needed' => 'An owner has to approve this phone. Ask them to open Settings → Team.',
   'request_pending_elsewhere' => 'Another phone is already waiting to sign in with that name. Ask an owner.',
+  'name_pending' => 'Another new phone is already waiting to join with that name. Ask an owner.',
   'rejected' => 'An owner turned this phone down. Ask them if it was a mistake.',
   'expired' => 'Nobody approved this phone within a day. Try again, and tell an owner.',
   _ => 'Something went wrong. Check your connection and try again.',
@@ -913,10 +948,10 @@ class TeamPhone {
     isReader: j['is_reader'] as bool? ?? false,
     thisPhone: j['this_phone'] as bool? ?? false,
     createdAt: DateTime.parse(j['created_at'] as String),
-    lastSeen: [j['last_checked_at'], j['updated_at']]
-        .whereType<String>()
-        .map(DateTime.parse)
-        .fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a),
+    lastSeen: [
+      j['last_checked_at'],
+      j['updated_at'],
+    ].whereType<String>().map(DateTime.parse).fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a),
   );
 }
 
@@ -925,17 +960,22 @@ class TeamRequest {
   const TeamRequest({
     required this.id,
     required this.kind,
-    required this.memberId,
     required this.createdAt,
     required this.expiresAt,
+    this.memberId,
+    this.newName,
     this.requestedBy,
     this.newRole,
   });
   final String id;
 
-  /// link (a new phone asks to sign in as memberId), demote or remove (an owner asks).
+  /// join (a new phone, "I'm new", as newName), link (a new phone asks to sign
+  /// in as memberId), demote or remove (an owner asks).
   final String kind;
-  final String memberId;
+
+  /// Null for join (no member until it is approved).
+  final String? memberId;
+  final String? newName;
   final String? requestedBy;
   final String? newRole;
   final DateTime createdAt;
@@ -944,11 +984,57 @@ class TeamRequest {
   factory TeamRequest.fromJson(Map<String, dynamic> j) => TeamRequest(
     id: j['id'] as String,
     kind: j['kind'] as String,
-    memberId: j['member_id'] as String,
+    memberId: j['member_id'] as String?,
+    newName: j['new_name'] as String?,
     requestedBy: j['requested_by'] as String?,
     newRole: j['new_role'] as String?,
     createdAt: DateTime.parse(j['created_at'] as String),
     expiresAt: DateTime.parse(j['expires_at'] as String),
+  );
+}
+
+/// A website account (web_accounts()): a Gmail address an owner let sign in to the website.
+class WebAccount {
+  const WebAccount({
+    required this.userId,
+    required this.email,
+    required this.memberId,
+    required this.name,
+    required this.role,
+    required this.createdAt,
+    required this.signedIn,
+    this.memberRemoved = false,
+    this.disabledAt,
+    this.lastUsedAt,
+  });
+  final String userId;
+  final String email;
+  final String memberId;
+  final String name;
+  final String role;
+  final bool memberRemoved;
+  final DateTime createdAt;
+  final DateTime? disabledAt;
+
+  /// The last sign-in or use of any of its sessions.
+  final DateTime? lastUsedAt;
+
+  /// Has a session used in the last 7 days.
+  final bool signedIn;
+
+  bool get disabled => disabledAt != null;
+
+  factory WebAccount.fromJson(Map<String, dynamic> j) => WebAccount(
+    userId: j['user_id'] as String,
+    email: j['email'] as String? ?? '',
+    memberId: j['member_id'] as String,
+    name: j['name'] as String? ?? '',
+    role: j['role'] as String? ?? 'manager',
+    memberRemoved: j['member_removed'] as bool? ?? false,
+    createdAt: DateTime.parse(j['created_at'] as String),
+    disabledAt: j['disabled_at'] == null ? null : DateTime.parse(j['disabled_at'] as String),
+    lastUsedAt: j['last_used_at'] == null ? null : DateTime.parse(j['last_used_at'] as String),
+    signedIn: j['signed_in'] as bool? ?? false,
   );
 }
 

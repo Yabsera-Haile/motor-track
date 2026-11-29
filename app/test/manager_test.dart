@@ -159,6 +159,76 @@ void main() {
       expect(teamResultText('last_owner'), 'The team needs at least one owner.');
     });
 
+    test('"I\'m new" waits for an owner too', () {
+      final join = TeamRequest.fromJson({
+        'id': 'r3',
+        'kind': 'join',
+        'member_id': null,
+        'new_name': 'Diane',
+        'created_at': '2026-11-18T08:00:00Z',
+        'expires_at': '2026-11-19T08:00:00Z',
+      });
+      expect(join.memberId, isNull);
+      expect(requestText(join, name), 'A new phone wants to join the team as Diane');
+      expect(cannotDecide(join, 'aline'), isNull, reason: 'any owner may approve a new person');
+      expect(
+        teamLogText(TeamLogEntry(at: DateTime.utc(2026, 11, 18, 8), action: 'join_requested', detail: 'Diane'), name),
+        'Wed 18 Nov 10:00 · A new phone asked to join as Diane',
+      );
+      expect(
+        teamLogText(
+          TeamLogEntry(at: DateTime.utc(2026, 11, 18, 8), action: 'join_approved', actor: 'aline', memberId: 'bob'),
+          name,
+        ),
+        'Wed 18 Nov 10:00 · Bob joined the team (approved (by Aline))',
+      );
+    });
+
+    test('website accounts in plain words', () {
+      WebAccount account({String? disabledAt, String? lastUsed, bool signedIn = false}) => WebAccount.fromJson({
+        'user_id': 'u1',
+        'email': 'diane@gmail.com',
+        'member_id': 'm1',
+        'name': 'Diane',
+        'role': 'manager',
+        'created_at': '2026-11-18T08:00:00Z',
+        'disabled_at': disabledAt,
+        'last_used_at': lastUsed,
+        'signed_in': signedIn,
+      });
+      expect(webAccountStatus(account()), 'Not signed in yet');
+      expect(
+        webAccountStatus(account(lastUsed: '2026-11-18T13:02:00Z', signedIn: true)),
+        'Signed in · last used Wed 18 Nov 15:02',
+      );
+      expect(webAccountStatus(account(lastUsed: '2026-11-18T13:02:00Z')), 'Signed out · last used Wed 18 Nov 15:02');
+      expect(webAccountStatus(account(disabledAt: '2026-11-18T13:02:00Z')), 'Switched off Wed 18 Nov');
+      expect(account(disabledAt: '2026-11-18T13:02:00Z').disabled, isTrue);
+      expect(webAccountResultText('email_taken'), contains('already has an account'));
+      expect(webAccountResultText('not_owner'), 'Only an owner can do this.');
+      expect(webAccountResultText('something new'), contains('Couldn'));
+      expect(
+        teamLogText(
+          TeamLogEntry(
+            at: DateTime.utc(2026, 11, 18, 8),
+            action: 'web_account_created',
+            actor: 'aline',
+            memberId: 'bob',
+            detail: 'bob@gmail.com',
+          ),
+          name,
+        ),
+        'Wed 18 Nov 10:00 · Bob got a website account (bob@gmail.com) (by Aline)',
+      );
+      expect(
+        teamLogText(
+          TeamLogEntry(at: DateTime.utc(2026, 11, 18, 8), action: 'web_signed_out', actor: 'aline', memberId: 'bob'),
+          name,
+        ),
+        'Wed 18 Nov 10:00 · Bob was signed out of the website (by Aline)',
+      );
+    });
+
     test('a manager is read from the member row', () {
       expect(Member.fromRow({'id': 'g', 'name': 'Grace', 'role': 'manager'}).role, 'manager');
       expect(Member.fromRow({'id': 'g', 'name': 'Grace', 'removed_at': '2026-11-18T10:00:00Z'}).removed, isTrue);
@@ -180,13 +250,20 @@ void main() {
 
     test('all time starts with the first bike; custom stops at today', () {
       expect(r(ManagerPeriod.allTime), (first, today));
-      expect(r(ManagerPeriod.custom, custom: (DateTime(2026, 3, 1), DateTime(2027, 1, 1))), (DateTime(2026, 3, 1), today));
+      expect(r(ManagerPeriod.custom, custom: (DateTime(2026, 3, 1), DateTime(2027, 1, 1))), (
+        DateTime(2026, 3, 1),
+        today,
+      ));
       expect(r(ManagerPeriod.custom), (today, today), reason: 'nothing picked yet');
     });
   });
 
   test('the manager\'s calendar: missed and paid later, by time only', () {
-    final paid = ManagerDay.fromJson({'date': '2026-11-17', 'status': 'missed', 'paid_later_at': '2026-11-18T16:25:00Z'});
+    final paid = ManagerDay.fromJson({
+      'date': '2026-11-17',
+      'status': 'missed',
+      'paid_later_at': '2026-11-18T16:25:00Z',
+    });
     final owed = ManagerDay.fromJson({'date': '2026-11-19', 'status': 'missed'});
     expect([paid.cell, owed.cell], [DayCell.missPaid, DayCell.miss]);
     expect(managerDayLabel(paid), 'Missed · paid Wed 18 Nov 18:25');

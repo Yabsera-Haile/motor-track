@@ -9,6 +9,7 @@ String roleLabel(String role) => roleLabels[role] ?? role;
 
 /// "A new phone wants to sign in as Kevin", "Aline asks to make Bob a member".
 String requestText(TeamRequest r, String Function(String? id) name) => switch (r.kind) {
+  'join' => 'A new phone wants to join the team as ${r.newName ?? 'someone new'}',
   'link' => 'A new phone wants to sign in as ${name(r.memberId)}',
   'demote' =>
     '${name(r.requestedBy)} asks to make ${name(r.memberId)} a ${roleLabel(r.newRole ?? 'member').toLowerCase()}',
@@ -43,7 +44,10 @@ String teamLogText(TeamLogEntry e, String Function(String? id) name) {
   final who = name(e.memberId);
   final by = e.actor == null ? '' : ' (by ${name(e.actor)})';
   final what = switch (e.action) {
-    'joined' => '$who joined the team',
+    'joined' => e.detail == 'website account' ? '$who was added for the website$by' : '$who joined the team',
+    'join_requested' => 'A new phone asked to join as ${e.detail ?? 'someone new'}',
+    'join_approved' => '$who joined the team (approved$by)',
+    'join_rejected' => 'A new phone for ${e.detail ?? 'someone new'} was turned down$by',
     'link_requested' => 'A new phone asked to sign in as $who',
     'link_approved' => 'A new phone was approved for $who$by',
     'link_rejected' => 'A new phone for $who was turned down$by',
@@ -56,7 +60,36 @@ String teamLogText(TeamLogEntry e, String Function(String? id) name) {
     'remove_rejected' => 'Turned down: removing $who$by',
     'removed' => '$who was removed from the team$by',
     'signed_out' => 'A phone of $who was signed out$by',
+    'web_account_created' => '$who got a website account (${e.detail ?? ''})$by',
+    'web_account_disabled' => "$who's website account was switched off$by",
+    'web_signed_out' => '$who was signed out of the website$by',
     _ => '${e.action} · $who',
   };
   return '${shortDate(toKigali(e.at))} ${kigaliTime(e.at)} · $what';
+}
+
+/// What create-account, disable-account or a website sign-out answered, for a snackbar.
+String webAccountResultText(String status) => switch (status) {
+  'ok' => 'Done.',
+  'email_taken' => 'That address already has an account. Use another one, or ask for help.',
+  'invalid_email' => 'That doesn\'t look like an email address.',
+  'name_required' => 'Enter their name.',
+  'name_taken' => 'Someone on the team already uses that name (or is waiting to join with it).',
+  'has_web_account' => 'They already have a website account.',
+  'member_not_found' => 'That person is no longer on the team. Pull down to refresh.',
+  'invalid_role' => 'Website accounts are for managers.',
+  'too_many' => 'Too many new accounts this hour. Try again later.',
+  'not_owner' => 'Only an owner can do this.',
+  'not_found' => 'That account has already changed. Pull down to refresh.',
+  'ban_failed' => 'Switched off, but finishing it failed. Try again.',
+  _ => 'Couldn\'t do that. Check your connection and try again.',
+};
+
+/// "Last used Mon 30 Nov 08:12", "Not signed in yet", "Switched off".
+String webAccountStatus(WebAccount a) {
+  if (a.disabled) return 'Switched off ${shortDate(toKigali(a.disabledAt!))}';
+  final used = a.lastUsedAt;
+  if (used == null) return 'Not signed in yet';
+  final when = '${shortDate(toKigali(used))} ${kigaliTime(used)}';
+  return a.signedIn ? 'Signed in · last used $when' : 'Signed out · last used $when';
 }
