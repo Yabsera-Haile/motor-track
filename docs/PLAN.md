@@ -144,6 +144,13 @@ Rows 1–12 (with a 14:00 Day missed time) are tested in `supabase/tests/databas
 | Due / still open | Not yet paid, and its Day missed time hasn't come | Grey |
 | Rest day | No payment expected | Light grey |
 
+**Owner payment reports** (0.9.2). `day_ledger` keeps one row per bike and day (what it owed, what reached it, what reached it by Day missed at, when it was paid in full, became arrears at, arrears cleared at, the excuse and its type), rebuilt by `recompute_vehicle`. On time / late / partial / missed follow the rule above. `owner_report(from, to, week|month)` gives, per bike and period:
+- days due, on time, paid late, partial and missed (on-time rate without excused, rest or still-open days);
+- arrears added and paid off (days and amount), arrears at the period's end with the oldest day's age, and the average days to clear;
+- collection rate, the on-time streak, and excused days (forgiven and postponed apart, with the forgiven amount).
+
+`owner_arrears()` gives who owes, how much, how old and what was paid back. Both answer owners and members only.
+
 **Report counts:**
 - **Days missed** = due days that had **nothing paid toward them by their Day missed time**. Days paid ahead by credit, or the next morning inside the grace window, don't count. A rest day never counts.
 - **Paid late** = dues that were fully paid only after their due date.

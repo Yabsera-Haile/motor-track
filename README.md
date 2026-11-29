@@ -2,7 +2,7 @@
 
 An internal Android app for a small motorbike rental business. Each driver pays a daily rent by MTN MoMo. Motor Track reads the M-Money SMS on the phone that receives the money, marks each driver as paid, alerts the team when someone is late or short, and reports on collections and bank deposits.
 
-**Version 0.9.1** · Android · Flutter app + free Supabase backend + Firebase push notifications
+**Version 0.9.2** · Android · Flutter app + free Supabase backend + Firebase push notifications
 
 <p>
   <img src="docs/screenshots/03-home.png" width="240" alt="Home screen: today's collection and vehicle cards">
@@ -220,6 +220,14 @@ Today's day only counts as missed or late once it is over, so a rate below 100% 
 </p>
 
 **Deposits** shows what was collected, deposited to the bank, paid in fees and not yet deposited for the period, how much **each member holds right now**, a running chart of collected vs deposited, and the deposit history.
+
+**Payment reports** (owners and members; the button at the top of Reports), for the last 8 weeks or 6 months:
+
+- **Fleet:** collection rate, on-time rate and total arrears, week over week (▲ ▼ against the week before), with the arrears added and paid off.
+- **Ranking:** drivers by on-time rate, with late, partial and missed days, the current on-time streak and excused days (forgiven and postponed counted apart). Excused, rest and still-open days don't count against the rate. Tap a driver for the coloured calendar of the period and the trend per week or month: on-time and collection rate, arrears added and paid off, how long arrears took to clear, and the arrears at each period's end.
+- **Arrears:** who owes, how much, over how many days, how old the oldest day is, and what was paid back in the last 30 days.
+
+These come from a per-day ledger the database keeps up to date with every payment, excuse and Settings change, and they use the same on time / late / partial / missed rule as the rest of the app. Managers see their own reports in percentages only, for this week, this month, the last 3 or 12 months, all time or chosen dates; the same choice works for a driver's calendar.
 
 ### 9. Deposits
 
