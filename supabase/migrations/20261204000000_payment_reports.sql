@@ -315,6 +315,45 @@ end $$;
 revoke execute on function public.owner_report(date, date, text), public.owner_arrears(date) from public, anon;
 grant execute on function public.owner_report(date, date, text), public.owner_arrears(date) to authenticated;
 
+-- "Missed · paid later": the manager's Home and calendar get when a missed day
+-- was paid in full (a time, no amount), so it can look different from a missed
+-- day still owed. As in 20261201000000 otherwise.
+create or replace function public.manager_bikes() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select case when private.is_team() then coalesce(jsonb_agg(jsonb_build_object(
+    'id', v.id, 'plate', v.plate, 'driver_name', v.driver_name, 'phone', v.phone,
+    'frequency', v.frequency, 'rest_weekdays', v.rest_weekdays, 'start_date', v.start_date,
+    'is_active', v.is_active,
+    'today', (select jsonb_build_object('due_date', d.due_date, 'status', d.status,
+                                        'excuse_reason', d.excuse_reason, 'excuse_kind', d.excuse_kind,
+                                        'paid_later_at', case when d.status = 'missed' then d.arrears_cleared_at end)
+              from public.v_dues d
+              where d.vehicle_id = v.id and d.period_start <= private.today() and d.period_end >= private.today()
+              order by d.due_date limit 1),
+    -- Earlier days not fully paid, oldest first, with their status (open / partial_open: before the Day missed time).
+    'owed', coalesce((select jsonb_agg(jsonb_build_object('date', d.due_date, 'status', d.status) order by d.due_date)
+                      from public.v_dues d
+                      where d.vehicle_id = v.id and d.kind = 'due' and d.due_date < private.today()
+                        and d.amount_paid < d.amount_due), '[]'::jsonb),
+    'last7', coalesce((select jsonb_agg(jsonb_build_object('date', d.due_date, 'status', d.status,
+                                                           'paid_later_at', case when d.status = 'missed' then d.arrears_cleared_at end)
+                                        order by d.due_date)
+                       from public.v_dues d
+                       where d.vehicle_id = v.id and d.due_date between private.today() - 6 and private.today()), '[]'::jsonb)
+  ) order by v.is_active desc, v.plate), '[]'::jsonb) end
+  from public.vehicles v where v.deleted_at is null
+$$;
+
+create or replace function public.manager_calendar(p_vehicle_id uuid, p_from date, p_to date) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select case when private.is_team() then coalesce(jsonb_agg(jsonb_build_object(
+    'date', d.due_date, 'kind', d.kind, 'status', d.status,
+    'excuse_reason', d.excuse_reason, 'excuse_kind', d.excuse_kind,
+    'paid_later_at', case when d.status = 'missed' then d.arrears_cleared_at end) order by d.due_date), '[]'::jsonb) end
+  from public.v_dues d
+  where d.vehicle_id = p_vehicle_id and d.due_date between p_from and p_to
+$$;
+
 -- History: every bike again under the current rules and Settings (this fills the ledger).
 do $$
 declare

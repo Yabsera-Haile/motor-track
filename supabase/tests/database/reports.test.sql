@@ -126,5 +126,18 @@ select is((select count(*)::int from public.day_ledger), 0, 'nor any ledger row'
 select is((select count(*)::int from public.v_day_ledger), 0, 'nor the ledger view');
 reset role;
 
+-- The manager's calendar shows "missed, paid later" by time, never by amount.
+create function pg_temp.mcal(d date) returns jsonb language sql as $$
+  select x from jsonb_array_elements(public.manager_calendar('b2000000-0000-0000-0000-000000000001', '2026-11-02', '2026-11-10')) x
+  where x ->> 'date' = d::text $$;
+select is(((pg_temp.mcal('2026-11-05')) ->> 'paid_later_at')::timestamptz, '2026-11-09 18:00+02'::timestamptz,
+  'manager calendar: Thu missed, paid later on Mon 18:00');
+select is((pg_temp.mcal('2026-11-04')) ->> 'paid_later_at', null, '... Wed was partial, not missed: no paid-later time');
+select is((pg_temp.mcal('2026-11-02')) ->> 'paid_later_at', null, '... an on-time day has none');
+select ok(public.manager_calendar('b2000000-0000-0000-0000-000000000001', '2026-11-02', '2026-11-10')::text !~ '(6000|3000|9000|15000|amount)',
+  '... and still no amounts');
+select is((select count(*)::int from jsonb_array_elements(public.manager_bikes() -> 0 -> 'last7') x where x ->> 'paid_later_at' is not null), 1,
+  'the manager''s 7-day strip marks Thu as paid later');
+
 select * from finish();
 rollback;
