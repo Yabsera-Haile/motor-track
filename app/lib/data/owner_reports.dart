@@ -1,0 +1,224 @@
+// Owner payment reports (owner_report() / owner_arrears() / v_day_ledger).
+// Money is in here, so only owners and members load it: the database refuses
+// anyone else, and a manager's app never asks.
+import '../format.dart';
+import 'models.dart';
+
+int _i(Object? v) => (v as num?)?.toInt() ?? 0;
+int? _n(Object? v) => (v as num?)?.toInt();
+
+/// One bike in one week or month.
+class PeriodRow {
+  const PeriodRow({
+    required this.vehicleId,
+    required this.plate,
+    required this.driverName,
+    required this.isActive,
+    required this.start,
+    required this.end,
+    this.daysDue = 0,
+    this.onTime = 0,
+    this.late = 0,
+    this.partial = 0,
+    this.missed = 0,
+    this.stillOpen = 0,
+    this.expected = 0,
+    this.collected = 0,
+    this.arrearsAddedDays = 0,
+    this.arrearsAddedAmount = 0,
+    this.arrearsPaidDays = 0,
+    this.arrearsPaidAmount = 0,
+    this.arrearsEndAmount = 0,
+    this.arrearsEndDays = 0,
+    this.arrearsOldestDay,
+    this.arrearsOldestAgeDays,
+    this.avgDaysToClear,
+    this.onTimeStreak = 0,
+    this.forgivenDays = 0,
+    this.postponedDays = 0,
+    this.forgivenAmount = 0,
+  });
+
+  final String vehicleId;
+  final String plate;
+  final String driverName;
+  final bool isActive;
+  final DateTime start;
+  final DateTime end;
+  final int daysDue, onTime, late, partial, missed, stillOpen;
+  final int expected, collected;
+  final int arrearsAddedDays, arrearsAddedAmount, arrearsPaidDays, arrearsPaidAmount;
+  final int arrearsEndAmount, arrearsEndDays;
+  final DateTime? arrearsOldestDay;
+  final int? arrearsOldestAgeDays;
+  final double? avgDaysToClear;
+  final int onTimeStreak;
+  final int forgivenDays, postponedDays, forgivenAmount;
+
+  /// Days whose outcome is known (on time, late, partial or missed). Rest, excused and still-open days don't count.
+  int get settled => onTime + late + partial + missed;
+
+  factory PeriodRow.fromJson(Map<String, dynamic> j) => PeriodRow(
+    vehicleId: j['vehicle_id'] as String,
+    plate: j['plate'] as String,
+    driverName: j['driver_name'] as String,
+    isActive: j['is_active'] as bool? ?? true,
+    start: parseDate(j['period_start'] as String),
+    end: parseDate(j['period_end'] as String),
+    daysDue: _i(j['days_due']),
+    onTime: _i(j['on_time']),
+    late: _i(j['late']),
+    partial: _i(j['partial']),
+    missed: _i(j['missed']),
+    stillOpen: _i(j['still_open']),
+    expected: _i(j['expected']),
+    collected: _i(j['collected']),
+    arrearsAddedDays: _i(j['arrears_added_days']),
+    arrearsAddedAmount: _i(j['arrears_added_amount']),
+    arrearsPaidDays: _i(j['arrears_paid_days']),
+    arrearsPaidAmount: _i(j['arrears_paid_amount']),
+    arrearsEndAmount: _i(j['arrears_end_amount']),
+    arrearsEndDays: _i(j['arrears_end_days']),
+    arrearsOldestDay: j['arrears_oldest_day'] == null ? null : parseDate(j['arrears_oldest_day'] as String),
+    arrearsOldestAgeDays: _n(j['arrears_oldest_age_days']),
+    avgDaysToClear: (j['avg_days_to_clear'] as num?)?.toDouble(),
+    onTimeStreak: _i(j['on_time_streak']),
+    forgivenDays: _i(j['forgiven_days']),
+    postponedDays: _i(j['postponed_days']),
+    forgivenAmount: _i(j['forgiven_amount']),
+  );
+}
+
+int? pctOf(int part, int whole) => whole <= 0 ? null : (100 * part / whole).round();
+
+/// The fleet in one week or month: every bike added up.
+class FleetPeriod {
+  const FleetPeriod(this.start, this.end, this.rows);
+  final DateTime start;
+  final DateTime end;
+  final List<PeriodRow> rows;
+
+  int _sum(int Function(PeriodRow) f) => rows.fold(0, (t, r) => t + f(r));
+  int get collected => _sum((r) => r.collected);
+  int get expected => _sum((r) => r.expected);
+  int? get collectionPct => pctOf(collected, expected);
+  int get arrearsEnd => _sum((r) => r.arrearsEndAmount);
+  int get arrearsAdded => _sum((r) => r.arrearsAddedAmount);
+  int get arrearsPaid => _sum((r) => r.arrearsPaidAmount);
+  int? get onTimePct => pctOf(_sum((r) => r.onTime), _sum((r) => r.settled));
+}
+
+/// Week over week (or month over month), oldest first.
+List<FleetPeriod> fleetByPeriod(List<PeriodRow> rows) {
+  final by = <DateTime, List<PeriodRow>>{};
+  for (final r in rows) {
+    (by[r.start] ??= []).add(r);
+  }
+  return [
+    for (final e in (by.entries.toList()..sort((a, b) => a.key.compareTo(b.key))))
+      FleetPeriod(e.key, e.value.first.end, e.value),
+  ];
+}
+
+/// One driver over the whole range, for the ranking.
+class DriverTotal {
+  const DriverTotal(this.rows);
+  final List<PeriodRow> rows;
+
+  PeriodRow get _first => rows.first;
+  String get vehicleId => _first.vehicleId;
+  String get plate => _first.plate;
+  String get driverName => _first.driverName;
+  bool get isActive => _first.isActive;
+  int _sum(int Function(PeriodRow) f) => rows.fold(0, (t, r) => t + f(r));
+  int get onTime => _sum((r) => r.onTime);
+  int get late => _sum((r) => r.late);
+  int get partial => _sum((r) => r.partial);
+  int get missed => _sum((r) => r.missed);
+  int get settled => _sum((r) => r.settled);
+  int? get onTimePct => pctOf(onTime, settled);
+  int? get collectionPct => pctOf(_sum((r) => r.collected), _sum((r) => r.expected));
+  int get forgivenDays => _sum((r) => r.forgivenDays);
+  int get postponedDays => _sum((r) => r.postponedDays);
+  int get forgivenAmount => _sum((r) => r.forgivenAmount);
+
+  /// The streak at the end of the range (the last period's).
+  int get onTimeStreak => (rows.toList()..sort((a, b) => a.start.compareTo(b.start))).last.onTimeStreak;
+}
+
+/// Drivers by on-time rate, best first; ties by fewer missed days, then plate.
+/// Drivers with no settled day yet come last.
+List<DriverTotal> rankDrivers(List<PeriodRow> rows) {
+  final by = <String, List<PeriodRow>>{};
+  for (final r in rows) {
+    (by[r.vehicleId] ??= []).add(r);
+  }
+  return [for (final v in by.values) DriverTotal(v)]..sort((a, b) {
+    final pa = a.onTimePct ?? -1, pb = b.onTimePct ?? -1;
+    if (pa != pb) return pb.compareTo(pa);
+    if (a.missed != b.missed) return a.missed.compareTo(b.missed);
+    return a.plate.compareTo(b.plate);
+  });
+}
+
+/// A bike in the arrears report (owner_arrears()).
+class ArrearsRow {
+  const ArrearsRow({
+    required this.vehicleId,
+    required this.plate,
+    required this.driverName,
+    required this.phone,
+    required this.isActive,
+    this.owed = 0,
+    this.daysOwed = 0,
+    this.oldestDay,
+    this.oldestAgeDays,
+    this.paidBack = 0,
+    this.daysCleared = 0,
+  });
+
+  final String vehicleId;
+  final String plate;
+  final String driverName;
+  final String phone;
+  final bool isActive;
+  final int owed;
+  final int daysOwed;
+  final DateTime? oldestDay;
+  final int? oldestAgeDays;
+  final int paidBack;
+  final int daysCleared;
+
+  factory ArrearsRow.fromJson(Map<String, dynamic> j) => ArrearsRow(
+    vehicleId: j['vehicle_id'] as String,
+    plate: j['plate'] as String,
+    driverName: j['driver_name'] as String,
+    phone: j['phone'] as String? ?? '',
+    isActive: j['is_active'] as bool? ?? true,
+    owed: _i(j['owed']),
+    daysOwed: _i(j['days_owed']),
+    oldestDay: j['oldest_day'] == null ? null : parseDate(j['oldest_day'] as String),
+    oldestAgeDays: _n(j['oldest_age_days']),
+    paidBack: _i(j['paid_back']),
+    daysCleared: _i(j['days_cleared']),
+  );
+}
+
+/// Who owes most first, then the oldest debt; bikes owing nothing last (by plate).
+List<ArrearsRow> sortArrears(List<ArrearsRow> rows) => [...rows]
+  ..sort((a, b) {
+    if (a.owed != b.owed) return b.owed.compareTo(a.owed);
+    final aa = a.oldestAgeDays ?? -1, ba = b.oldestAgeDays ?? -1;
+    if (aa != ba) return ba.compareTo(aa);
+    return a.plate.compareTo(b.plate);
+  });
+
+/// One day of the driver detail calendar (v_day_ledger.outcome).
+class LedgerDay {
+  const LedgerDay(this.day, this.outcome);
+  final DateTime day;
+  final DueStatus outcome;
+
+  factory LedgerDay.fromJson(Map<String, dynamic> j) =>
+      LedgerDay(parseDate(j['day'] as String), dueStatusFromDb(j['outcome'] as String? ?? 'rest'));
+}

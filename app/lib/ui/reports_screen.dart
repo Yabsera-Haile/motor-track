@@ -9,6 +9,7 @@ import '../data/report.dart';
 import '../data/repo.dart';
 import '../format.dart';
 import '../theme.dart';
+import 'payment_reports_screen.dart';
 import 'deposits_screen.dart' show DepositRow;
 import 'record_deposit_sheet.dart';
 import 'vehicle_card.dart' show DaySquare;
@@ -206,9 +207,21 @@ class _ReportsScreenState extends State<ReportsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(0, 18, 0, 28),
           children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: Text('Reports', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  const Expanded(child: Text('Reports', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700))),
+                  // On time, arrears and rankings per week or month (owners and members).
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(
+                      context,
+                    ).push(MaterialPageRoute<void>(builder: (_) => PaymentReportsScreen(repo: _repo))),
+                    icon: const Icon(Icons.insights_outlined, size: 18),
+                    label: const Text('Payment reports'),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 14),
             Padding(

@@ -12,6 +12,7 @@ import 'history.dart';
 import 'manager.dart';
 import 'messages.dart';
 import 'models.dart';
+import 'owner_reports.dart';
 import 'report.dart';
 
 export 'history.dart' show DueRow, PaymentRow, PaymentSource;
@@ -139,6 +140,32 @@ class Repo extends ChangeNotifier {
     _managerPoll = null;
     me = null;
     await client.auth.signOut();
+  }
+
+  // ---- Owner payment reports (money: owners and members only) ----
+
+  /// Per bike and week or month ([grain]: week, month), from [from] to [to].
+  Future<List<PeriodRow>> ownerReport(DateTime from, DateTime to, {String grain = 'week'}) async {
+    final rows = await client.rpc('owner_report', params: {'p_from': isoDate(from), 'p_to': isoDate(to), 'p_grain': grain});
+    return [for (final r in (rows as List? ?? const [])) PeriodRow.fromJson((r as Map).cast())];
+  }
+
+  /// Who owes, how much, since when, and what was paid back since [since].
+  Future<List<ArrearsRow>> ownerArrears({DateTime? since}) async {
+    final rows = await client.rpc('owner_arrears', params: {'p_since': since == null ? null : isoDate(since)});
+    return [for (final r in (rows as List? ?? const [])) ArrearsRow.fromJson((r as Map).cast())];
+  }
+
+  /// One bike's day outcomes (v_day_ledger), for the driver detail calendar.
+  Future<List<LedgerDay>> ledgerDays(String vehicleId, DateTime from, DateTime to) async {
+    final rows = await client
+        .from('v_day_ledger')
+        .select('day, outcome')
+        .eq('vehicle_id', vehicleId)
+        .gte('day', isoDate(from))
+        .lte('day', isoDate(to))
+        .order('day');
+    return [for (final r in rows) LedgerDay.fromJson(r)];
   }
 
   // ---- The team (owners) ----
