@@ -12,6 +12,7 @@ import 'message_driver_sheet.dart';
 import 'reports_screen.dart';
 import 'vehicle_detail_screen.dart';
 import 'settings_screen.dart';
+import 'team_screen.dart';
 
 /// Bottom navigation: Home, Reports, Deposits, Settings.
 class AppShell extends StatefulWidget {
@@ -65,6 +66,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       setState(() => _tab = 0);
       if (action.open == 'home') return;
       final repo = widget.repo;
+      if (action.open == 'team') {
+        if (repo.isOwner) unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => TeamScreen(repo: repo))));
+        return;
+      }
       if (action.open == 'vehicle') {
         if (repo.vehicleById(action.vehicleId) != null) {
           unawaited(

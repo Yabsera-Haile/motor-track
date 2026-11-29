@@ -1,0 +1,166 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:motor_track/data/card_state.dart';
+import 'package:motor_track/data/manager.dart';
+import 'package:motor_track/data/models.dart';
+import 'package:motor_track/data/repo.dart';
+import 'package:motor_track/data/team.dart';
+
+final today = DateTime(2026, 11, 18); // Wed
+ManagerDay day(int d, DueStatus s) => ManagerDay(date: DateTime(2026, 11, d), status: s);
+
+ManagerBike bike({List<ManagerDay> owed = const [], ManagerDay? today, bool active = true}) => ManagerBike(
+  id: 'b',
+  plate: 'RD 202 B',
+  driverName: 'Eric Nsengiyumva',
+  phone: '+250788000318',
+  isActive: active,
+  startDate: DateTime(2026, 11, 1),
+  today: today,
+  owed: owed,
+  last7: const [],
+);
+
+CardState card(ManagerBike b, {int hour = 15, int minute = 0}) => describeManagerCard(
+  b,
+  deadline: '20:00',
+  today: today,
+  now: DateTime(2026, 11, 18, hour, minute),
+  grace: const Duration(hours: 14),
+);
+
+void main() {
+  group('owed, in days (no amounts)', () {
+    test('"Owes 1 day (Mon)" and more', () {
+      expect(owedText([day(16, DueStatus.unpaid)], today), 'Owes 1 day (Mon)');
+      expect(owedText([day(16, DueStatus.unpaid), day(17, DueStatus.unpaid)], today), 'Owes 2 days (Mon, Tue)');
+      expect(owedText(const [], today), isNull);
+    });
+
+    test('"Owes part of Mon", alone or with full days', () {
+      expect(owedText([day(16, DueStatus.partial)], today), 'Owes part of Mon');
+      expect(
+        owedText([day(16, DueStatus.unpaid), day(17, DueStatus.partialOpen)], today),
+        'Owes 1 day (Mon) and part of Tue',
+      );
+    });
+
+    test('days more than a week back get a date', () {
+      expect(owedText([day(9, DueStatus.unpaid)], today), 'Owes 1 day (Mon 9 Nov)');
+    });
+  });
+
+  group('the manager\'s card', () {
+    test('yesterday still before 14:00 is amber, "due by 14:00 (late)"', () {
+      final s = card(bike(owed: [day(17, DueStatus.open)], today: day(18, DueStatus.open)), hour: 10);
+      expect(s.label, 'Not paid yet');
+      expect(s.note, 'Owes 1 day (Tue) · due by 14:00 (late)');
+      expect([s.tone, s.noteTone], [Tone.warn, Tone.warn]);
+    });
+
+    test('from 14:00 it is arrears: red', () {
+      final s = card(bike(owed: [day(17, DueStatus.unpaid)], today: day(18, DueStatus.open)), hour: 14);
+      expect(s.note, 'Owes 1 day (Tue)');
+      expect([s.tone, s.noteTone], [Tone.bad, Tone.bad]);
+    });
+
+    test('nothing owed: grey until 20:00, red after', () {
+      expect(card(bike(today: day(18, DueStatus.open))).tone, Tone.mute);
+      expect(card(bike(today: day(18, DueStatus.open)), hour: 20, minute: 5).note, 'Not paid by 20:00');
+      expect(card(bike(today: day(18, DueStatus.open)), hour: 20, minute: 5).tone, Tone.bad);
+    });
+
+    test('paid, partial, excused', () {
+      expect(card(bike(today: day(18, DueStatus.onTime))).label, 'Paid');
+      expect(card(bike(today: day(18, DueStatus.partialOpen))).label, 'Partial');
+      final excused = ManagerDay(date: today, status: DueStatus.excused, excuseReason: null);
+      expect(card(bike(today: excused)).label, 'Excused · Other');
+    });
+
+    test('nothing on the card is a number of francs', () {
+      final s = card(
+        bike(owed: [day(16, DueStatus.partial), day(17, DueStatus.unpaid)], today: day(18, DueStatus.partial)),
+      );
+      expect('${s.label} ${s.detail} ${s.note}', isNot(matches(RegExp(r'RWF|\d{3,}'))));
+    });
+  });
+
+  group('the manager\'s message', () {
+    test('day wording: "you haven\'t paid for Mon and Tue"', () {
+      final m = managerMessage(
+        bike(owed: [day(16, DueStatus.unpaid), day(17, DueStatus.partial)]),
+        today,
+        language: 'english',
+      );
+      expect(
+        m,
+        "Hello Eric, you haven't paid for Mon and Tue for motorcycle RD 202 B. "
+        'Please send it as soon as possible. Thank you.',
+      );
+    });
+
+    test('Kinyarwanda first, then English, with no amounts', () {
+      final m = managerMessage(bike(owed: [day(16, DueStatus.unpaid)]), today);
+      expect(m.split('\n\n'), hasLength(2));
+      expect(m, startsWith('Muraho Eric'));
+      expect(m, contains('16/11'));
+      expect(m, isNot(contains('RWF')));
+    });
+
+    test('nothing owed from before: today\'s reminder', () {
+      expect(managerMessage(bike(), today, language: 'english'), contains("today's payment for motorcycle RD 202 B"));
+    });
+  });
+
+  group('the team (owners)', () {
+    final link = TeamRequest(
+      id: 'r1',
+      kind: 'link',
+      memberId: 'aline',
+      createdAt: DateTime.utc(2026, 11, 18, 8),
+      expiresAt: DateTime.utc(2026, 11, 19, 8),
+    );
+    final demote = TeamRequest(
+      id: 'r2',
+      kind: 'demote',
+      memberId: 'bob',
+      requestedBy: 'aline',
+      newRole: 'member',
+      createdAt: DateTime.utc(2026, 11, 18, 8),
+      expiresAt: DateTime.utc(2026, 11, 19, 8),
+    );
+    String name(String? id) => switch (id) {
+      'aline' => 'Aline',
+      'bob' => 'Bob',
+      _ => 'someone',
+    };
+
+    test('nobody approves a phone claiming to be them, or their own request', () {
+      expect(cannotDecide(link, 'aline'), contains('another owner'));
+      expect(cannotDecide(link, 'bob'), isNull);
+      expect(cannotDecide(demote, 'aline'), 'Waiting for another owner to approve.');
+      expect(cannotDecide(demote, 'bob'), isNull, reason: 'the other owner decides');
+    });
+
+    test('requests in plain words', () {
+      expect(requestText(link, name), 'A new phone wants to sign in as Aline');
+      expect(requestText(demote, name), 'Aline asks to make Bob a member');
+    });
+
+    test('the log in plain words', () {
+      final e = TeamLogEntry(
+        at: DateTime.utc(2026, 11, 18, 13, 2),
+        action: 'signed_out',
+        actor: 'aline',
+        memberId: 'bob',
+      );
+      expect(teamLogText(e, name), 'Wed 18 Nov 15:02 · A phone of Bob was signed out (by Aline)');
+      expect(teamResultText('needs_approval'), 'Sent to the other owner to approve.');
+      expect(teamResultText('last_owner'), 'The team needs at least one owner.');
+    });
+
+    test('a manager is read from the member row', () {
+      expect(Member.fromRow({'id': 'g', 'name': 'Grace', 'role': 'manager'}).role, 'manager');
+      expect(Member.fromRow({'id': 'g', 'name': 'Grace', 'removed_at': '2026-11-18T10:00:00Z'}).removed, isTrue);
+    });
+  });
+}

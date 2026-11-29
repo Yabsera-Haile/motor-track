@@ -159,7 +159,7 @@ class DueDay {
 }
 
 class Member {
-  const Member({required this.id, required this.name, this.momoNumber, this.role = 'member'});
+  const Member({required this.id, required this.name, this.momoNumber, this.role = 'member', this.removedAt});
   final String id;
   final String name;
   final String? momoNumber;
@@ -169,11 +169,16 @@ class Member {
 
   bool get isOwner => role == 'owner';
 
+  /// Taken off the team by an owner (the name stays on their history).
+  final DateTime? removedAt;
+  bool get removed => removedAt != null;
+
   factory Member.fromRow(Map<String, dynamic> r) => Member(
     id: r['id'] as String,
     name: r['name'] as String,
     momoNumber: r['momo_number'] as String?,
     role: r['role'] as String? ?? 'member',
+    removedAt: r['removed_at'] == null ? null : DateTime.parse(r['removed_at'] as String),
   );
 }
 

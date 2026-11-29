@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/models.dart';
@@ -25,11 +27,42 @@ class _JoinScreenState extends State<JoinScreen> {
   List<Member>? _people;
   String? _pickedId;
 
+  /// After "I've joined before": waiting for an owner to approve this phone.
+  bool _waiting = false;
+  Timer? _poll;
+
   @override
   void dispose() {
+    _poll?.cancel();
     _code.dispose();
     _name.dispose();
     super.dispose();
+  }
+
+  void _startWaiting() {
+    setState(() => _waiting = true);
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 10), (_) => _checkApproval());
+  }
+
+  Future<void> _checkApproval() async {
+    try {
+      final status = await widget.repo.linkRequestStatus();
+      if (!mounted) return;
+      if (status == 'approved') {
+        _poll?.cancel();
+        await widget.repo.start();
+        await widget.onJoined();
+      } else if (status != 'pending') {
+        _poll?.cancel();
+        setState(() {
+          _waiting = false;
+          _error = joinErrorMessage(status);
+        });
+      }
+    } catch (_) {
+      // Offline for a moment: the next check tries again.
+    }
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -54,6 +87,7 @@ class _JoinScreenState extends State<JoinScreen> {
       name: _returning ? null : _name.text.trim(),
       memberId: _returning ? _pickedId : null,
     );
+    if (err == 'approval_needed') return _startWaiting();
     if (err != null) throw JoinError(err);
     await widget.onJoined();
   });
@@ -68,6 +102,38 @@ class _JoinScreenState extends State<JoinScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_waiting) {
+      final who = _people?.where((p) => p.id == _pickedId).firstOrNull?.name ?? 'you';
+      return Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(Icons.hourglass_top, size: 48, color: Palette.ink2),
+                const SizedBox(height: 16),
+                Text(
+                  'Waiting for an owner to approve this phone',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'They got a notification that a new phone wants to sign in as $who. '
+                  'This screen moves on by itself once they approve. The request lasts one day.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 15, color: Palette.ink2, height: 1.45),
+                ),
+                const SizedBox(height: 20),
+                OutlinedButton(onPressed: _checkApproval, child: const Text('Check now')),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final canJoin =
         !_busy && _code.text.trim().isNotEmpty && (_returning ? _pickedId != null : _name.text.trim().isNotEmpty);
 

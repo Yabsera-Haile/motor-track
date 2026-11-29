@@ -6,8 +6,10 @@ import '../data/repo.dart';
 import '../push/push_service.dart';
 import '../reader/reader_service.dart';
 import '../theme.dart';
+import '../version.dart';
 import 'message_template_screen.dart';
 import 'reader_card.dart';
+import 'team_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.repo});
@@ -123,10 +125,11 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const _Heading('Team'),
+          if (repo.isOwner) ...[TeamTile(repo: repo), const SizedBox(height: 8)],
           Card(
             child: Column(
               children: [
-                for (final (i, m) in repo.members.indexed) ...[
+                for (final (i, m) in repo.members.where((m) => !m.removed).indexed) ...[
                   if (i > 0) const Divider(),
                   ListTile(
                     title: Text(m.isOwner ? '${m.name} · Owner' : m.name),
@@ -140,7 +143,7 @@ class SettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 18),
           const Text(
-            'Motor Track 0.8.3 · MVP',
+            appVersionLabel,
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: Palette.ink2),
           ),
