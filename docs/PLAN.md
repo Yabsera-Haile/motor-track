@@ -19,7 +19,8 @@ Status (4 Nov 2026): milestones 1 to 3 work on the real project. The app has an 
 | Manual payments | Allowed, tagged `cash` or `other`. They count the same as MoMo payments. |
 | Undeposited money | Tracked **per member's wallet**: who holds how much, and who deposited what. |
 | Contract type | Ongoing rental with no target or end date. |
-| Joining | **Name + shared team code.** No password, no account. |
+| Joining | **Name + shared team code, then an owner approves** (a returning phone since 0.9.0, "I'm new" since 0.10.0). No password, no account. Phones move to email sign-in later (§11.2). |
+| Website | **Managers only**, at the `netlify.app` address for now. **Invite-only Google sign-in**: an owner creates the account for a Gmail address; no email codes. Signed out after **7 days without use**; owners can sign an account out remotely or switch it off. (§11.1) |
 | Language | English screens. Messages to drivers are in **English and Kinyarwanda**. Built so Kinyarwanda screens can be added later. |
 | Delete vehicle | Deleting is for a vehicle added by mistake: it **leaves the list, the reports and members' held money, with its payments**. To stop a vehicle but keep its history, use the Active switch (switched-off vehicles stay in reports). A vehicle deleted by mistake can be added again: importing its SMS in Reader setup moves its MoMo payments from the deleted vehicle to the new one (not payments removed by hand). |
 
@@ -355,3 +356,39 @@ I can run these installs once you approve them, or you can do them yourself:
 | Someone extracts the key from the APK | Without the team code, the database refuses them (row-level security) |
 | Two drivers with the same MoMo username | Last 3 phone digits decide; otherwise skip + warn |
 | Kinyarwanda wording | Native speaker review; templates editable in Settings |
+
+---
+
+## 11. Website accounts, and moving phones to email sign-in
+
+### 11.1 Website accounts (0.10.0)
+
+The website is for **managers only** and holds people's personal data, so nobody can sign up for it.
+
+- **Sign-ups.** Supabase Auth still allows sign-ups, because each phone signs in anonymously. A `before_user_created` hook (`public.hook_before_user_created`) lets **only anonymous users** through and refuses every other sign-up: Google, email, phone number. Tested on Supabase Auth v2.197: Google sign-in for an account that already exists **links** to it by the (case-insensitive) address and never reaches the hook; one that doesn't exist is refused.
+- **Creating an account.** Only an owner, from the phone app (Settings → Manage team → Website accounts), through the `create-account` Edge Function. Inputs: a Gmail address, plus a manager already on the team or a new person's name (who joins as a manager). The function checks the caller's session with Supabase Auth, then the database checks that the caller is an owner's phone, the address is valid and has **no account of any kind yet**, the role is manager or member (never owner), the name is free and the owner has made fewer than 10 accounts in the last hour. Only then does it create the auth user (address confirmed, no password) through the admin API and link it to the team; if linking fails, the user is deleted again. It refuses calls from a browser (an `Origin` header). The service role key is only in the function's environment. Every step is in the team log.
+- **What a website account sees.** Exactly what a manager's phone sees (the `manager_*` functions; no amounts, no tables with money). It counts only while it is **not switched off**, its person is still on the team with a manager or member role, and the request carries a **session that still exists and was used in the last 7 days**. `private.my_member_id()` / `my_role()` check this, so every rule follows. An hourly job deletes website sessions unused for 7 days, so the browser is signed out too.
+- **Signing out and switching off.** An owner's **Sign out now** deletes the account's sessions: the very next request gets nothing, and it can sign in again. **Switch off** (`disable-account`) does the same and bans the auth user, so it can't sign in again. Removing the person from the team switches it off as well. **Turn back on** (`enable-account`) lifts the ban for the same person (not if they left the team). Adding a switched-off address again reuses its account and links it to whoever the owner picks; an address that belongs to anything else is still refused. Neither ever touches a phone, and the phone list and phone sign-out never touch website accounts.
+- **Confirm email** must stay on in the live project: an anonymous phone can ask to add an email address to itself, and without confirmation it could claim a manager's Gmail before the owner adds it.
+- Also fixed in 0.10.0: a phone could change its own `devices` row (and so point itself at another member, an owner included). And because row rules don't limit columns, an owner's or member's phone could, through the API, record a payment or deposit in someone else's name, change who recorded or holds one, turn cash into MoMo, edit amounts afterwards, or rename and re-date members. Now the app's database role may write **only the columns the app writes** (a list per table in `20261206000000_client_write_columns.sql`); the "who" columns are set by the database; tables the app never writes and the views take no direct writes; the publishable key alone writes nothing; nobody may TRUNCATE. New tables start closed: grant their columns explicitly.
+
+- **Readers and roles.** The Reader's background job uses its own key, not the phone's session, so role changes never reached it. Now making someone a manager **pauses their phones' Readers** and notifies the owners. Paused, the heartbeat answers `reader_paused` (the phone keeps its setup) and uploads fail with an error, so payments stay queued on the phone. An owner's **Allow this phone's Reader** (`allow_reader`) lets it go on; the waiting payments then go up. Owner → member doesn't pause (members see the money). Removal signs the phone out, as before. Readers that already belonged to a manager when this went out were recorded as allowed, so the live Reader didn't stop.
+
+Tests: `supabase/tests/database/client_writes.test.sql` `reader_pause.test.sql`, (every column a phone may and may not write; the hook callable only by Supabase Auth), `supabase/tests/database/web_accounts.test.sql` (the hook, owner-only checks, exactly the manager's data, 7 days, sign-out, switch-off, removal, "I'm new" approvals) and `supabase/tests/functions/web_accounts.test.mjs` (the same against the real local Auth server and Edge Functions).
+
+### 11.2 Plan: phones move to email sign-in (after the website is stable)
+
+**Goal:** turn off sign-ups and anonymous sign-ins altogether, and retire the team code. Every person, on a phone or the website, then signs in with an account an owner approved.
+
+**Why later:** it changes how every phone signs in, including the Reader phone. The website goes first and has to be stable before the phones move.
+
+**Steps:**
+
+1. **Decide how phones sign in.** Either Google (the same as the website; no email service needed; needs an Android OAuth client for `com.motortrack.app` with the release key's SHA-1, a deep-link redirect, and "Allow manual linking" on in Supabase Auth), or 6-digit email codes (needs our own email service, such as Resend, Brevo, Postmark or Amazon SES, on a domain with SPF, DKIM and DMARC, and the email template changed to show `{{ .Token }}`). Recommended: Google.
+2. **Release A: "Add your account" on every phone.** In Settings, each phone links a Google account (or a confirmed email) to its **existing** anonymous user. The user id stays the same, so the Reader key, push token, held money and history stay attached. Manage team shows which phones are linked; owners follow up until every phone is.
+3. **Test on the Reader phone first.** Its background job uses its reader key, not the session, so it should keep reading, but check it for a day before going further.
+4. **Release B: new phones sign in instead of joining.** The Join screen becomes **Sign in**. The account must already exist: linked in step 2, or made by an owner (create-account, extended to phones). An unknown account is told to ask an owner. "I've joined before" and the team code go away.
+5. **Server: close sign-ups.** In the dashboard, turn off **Allow new users to sign up** and **anonymous sign-ins**. Keep the hook as a second lock. Drop `join_team`, `team_members` and the team code in a migration.
+6. **Clean up.** After telling the team, delete anonymous users that never linked an account.
+
+**What to watch:** a phone that wasn't linked when sign-ups closed keeps working until it signs out or is reinstalled; after that it needs an owner-made account. Keep **Confirm email** on throughout. Decide the session length for phones (today they never expire).

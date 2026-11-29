@@ -280,9 +280,11 @@ max_frequency = "5s"
 # inactivity_timeout = "8h"
 
 # This hook runs before a new user is created and allows developers to reject the request based on the incoming user object.
-# [auth.hook.before_user_created]
-# enabled = true
-# uri = "pg-functions://postgres/auth/before-user-created-hook"
+# Only anonymous users (the phones) may sign up; website accounts are made by
+# the create-account Edge Function. Set the same hook in the dashboard (README).
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/public/hook_before_user_created"
 
 # This hook runs before a token is issued and allows you to add additional claims based on the authentication method used.
 # [auth.hook.custom_access_token]
@@ -423,5 +425,20 @@ enabled = true
 
 # Called only by the database with a shared secret header, so no user JWT.
 [functions.push]
+enabled = true
+verify_jwt = false
+
+# Owner-only, called by the phone app. The functions check the caller's token
+# themselves (auth/v1/user), so the gateway check is off: it doesn't accept the
+# new asymmetric signing keys.
+[functions.create-account]
+enabled = true
+verify_jwt = false
+
+[functions.disable-account]
+enabled = true
+verify_jwt = false
+
+[functions.enable-account]
 enabled = true
 verify_jwt = false

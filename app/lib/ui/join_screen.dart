@@ -27,7 +27,7 @@ class _JoinScreenState extends State<JoinScreen> {
   List<Member>? _people;
   String? _pickedId;
 
-  /// After "I've joined before": waiting for an owner to approve this phone.
+  /// After "Join team" (new or returning): waiting for an owner to approve this phone.
   bool _waiting = false;
   Timer? _poll;
 
@@ -103,7 +103,9 @@ class _JoinScreenState extends State<JoinScreen> {
   @override
   Widget build(BuildContext context) {
     if (_waiting) {
-      final who = _people?.where((p) => p.id == _pickedId).firstOrNull?.name ?? 'you';
+      final who = _returning
+          ? 'sign in as ${_people?.where((p) => p.id == _pickedId).firstOrNull?.name ?? 'you'}'
+          : 'join the team as ${_name.text.trim()}';
       return Scaffold(
         body: SafeArea(
           child: Padding(
@@ -121,7 +123,7 @@ class _JoinScreenState extends State<JoinScreen> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'They got a notification that a new phone wants to sign in as $who. '
+                  'They got a notification that a new phone wants to $who. '
                   'This screen moves on by itself once they approve. The request lasts one day.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 15, color: Palette.ink2, height: 1.45),
