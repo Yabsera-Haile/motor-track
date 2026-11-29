@@ -148,7 +148,11 @@ Each excused day is **forgiven** (the default: never charged) or **postponed**. 
 
 > **Ownership plans aren't built yet.** When they are, every postponed day pushes the plan's finish date back by one day: it is paid at the end instead of on the day. Until then, postponed days are only recorded and counted.
 
-**Roles.** Members have a role: `owner`, `member`, or `manager` (reserved for the read-only manager role). Excusing days, undoing an excuse and the ownership-plan switch are owner-only, checked in the database. Only an owner can change a role; the first owner is set once from the Supabase SQL editor.
+**Roles** (0.9.0). Members have a role: `owner`, `member` or `manager`. "I'm new" makes a **manager**; only an owner promotes. Excusing days, undoing an excuse, the ownership-plan switch, approving phones, roles, removing people and signing phones out are owner-only. The first owner is set once from the Supabase SQL editor.
+
+- **Manager:** sees bikes, statuses, day colours, percentages and the "not paid by 20:00" / Day missed alerts, in day wording ("Owes 1 day (Mon)", "Owes part of Mon"); calls and messages drivers. Never an amount, and changes nothing. In the database, `is_member()` and `current_member_id()` answer only owners and members, so every rule on payments, deposits, dues, alerts, vehicles (the rent), members and the money views refuses managers. Managers read through `manager_bikes()`, `manager_calendar()`, `manager_payment_times()`, `manager_report()` and `manager_alerts()`, which return no amounts and answer only phones on the team. Notifications with amounts go to owners and members; managers get day-wording versions.
+- **Re-linking a phone** ("I've joined before") creates a request that an owner approves; a phone claiming to be an owner needs another owner. Requests expire after 24 hours.
+- **Owners** promote at once; demoting or removing an owner needs another owner's approval, and the last owner can't be demoted or removed. Signing out a phone is allowed alone. Everything is in `team_log`.
 
 ### 4.3 Matching an SMS to a vehicle
 1. The SMS **sender** must be the one chosen in Reader setup (e.g. `M-Money`).

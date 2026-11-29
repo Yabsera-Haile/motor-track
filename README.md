@@ -2,7 +2,7 @@
 
 An internal Android app for a small motorbike rental business. Each driver pays a daily rent by MTN MoMo. Motor Track reads the M-Money SMS on the phone that receives the money, marks each driver as paid, alerts the team when someone is late or short, and reports on collections and bank deposits.
 
-**Version 0.8.3** · Android · Flutter app + free Supabase backend + Firebase push notifications
+**Version 0.9.0** · Android · Flutter app + free Supabase backend + Firebase push notifications
 
 <p>
   <img src="docs/screenshots/03-home.png" width="240" alt="Home screen: today's collection and vehicle cards">
@@ -73,10 +73,12 @@ The app isn't on the Play Store (Google doesn't allow apps that read SMS unless 
 1. A few intro pages explain the app. Tap **Allow notifications** when asked, so alerts can reach you.
 2. **Is this the MoMo phone?** Answer **Yes** only on the phone whose MoMo number drivers pay into. This takes you to [Reader setup](#11-setting-up-the-momo-phone-the-reader). Everyone else taps **No**.
 3. **Join your team:**
-   - First time: choose **I'm new**, type the **team code** and your name.
-   - Reinstalled or on a new phone: choose **I've joined before**, type the team code, tap **Find my name** and pick yourself. Your past payments and deposits stay linked to you.
+   - First time: choose **I'm new**, type the **team code** and your name. You join as a **manager** (see below) until an owner changes your role.
+   - Reinstalled or on a new phone: choose **I've joined before**, type the team code, tap **Find my name** and pick yourself. An **owner has to approve** the new phone (they get a notification); the phone waits until then, for up to a day. A new phone claiming to be an owner needs the *other* owner's approval. Your past payments and deposits stay linked to you.
 
 There is no password or account. The team code is the key, so share it only with the team.
+
+**Roles.** **Owners** can do everything, including approving phones, changing roles, removing people and signing phones out (Settings → **Manage team**). **Members** run the bikes and money as always, but can't excuse days, change roles or approve phones. **Managers** see Home, the bikes and their statuses, a driver's 5-week calendar (colours only), reports in percentages, and "not paid by 20:00" and Day missed alerts. They can **Call** and **Message** drivers. They never see an amount: cards say "Owes 1 day (Mon)" or "Owes part of Mon", payments show only their time, and messages and notifications use days ("RD 202 B didn't pay for Mon"). They have no Deposits page and change nothing; their Settings has only **Sign out** and the version. The database itself enforces all of this, not just the app.
 
 ### 3. Home: today at a glance
 
@@ -248,7 +250,7 @@ Tap a deposit in the history to see it in full or remove it if it was a mistake.
   - **Payment deadline** (default 20:00) and **Day missed at** (default 07:00 next day; from 23:00 the same day to 14:00 the next). Until the Day missed time, money sent fills the previous day first; then that day counts as missed. These are shared by the whole team.
   - **Payment notifications**, **Overpayment alerts** and **Reader offline alert** switches.
 - **Messages to drivers:** edit the three message templates. Words in `{curly brackets}` such as `{name}` and `{amount}` are filled in automatically.
-- **Team:** the members and their MoMo numbers.
+- **Team:** the members and their MoMo numbers. Owners also get **Manage team**: approve or reject new phones, make someone owner, member or manager, remove someone (all their phones are signed out; their history stays), sign out any phone (for a lost or stolen phone), and the log of all of it. Demoting or removing an owner needs the other owner's approval; the team always keeps at least one owner.
 
 ### 11. Setting up the MoMo phone (the Reader)
 
