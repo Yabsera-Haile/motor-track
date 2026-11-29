@@ -6,7 +6,7 @@ import 'data/repo.dart';
 import 'prefs.dart';
 import 'theme.dart';
 import 'ui/join_screen.dart';
-import 'ui/manager_screens.dart';
+import 'ui/manager_shell.dart';
 import 'ui/onboarding_screen.dart';
 import 'ui/shell.dart';
 

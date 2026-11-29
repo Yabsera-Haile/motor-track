@@ -9,7 +9,7 @@ import '../push/push_service.dart';
 import '../reader/reader_service.dart';
 import 'excuses.dart';
 import 'history.dart';
-import 'manager.dart';
+import 'manager_repo.dart';
 import 'messages.dart';
 import 'models.dart';
 import 'owner_reports.dart';
@@ -52,9 +52,9 @@ class Repo extends ChangeNotifier {
 
   /// A manager's phone: no amounts anywhere. Loaded through the manager_* functions only.
   bool get isManager => me?.role == 'manager';
-  List<ManagerBike> managerBikes = const [];
-  List<ManagerAlert> managerAlerts = const [];
-  Timer? _managerPoll;
+
+  /// A manager's data (shared with the website, lib/main_web.dart).
+  late final manager = ManagerRepo(SupabaseManagerApi(client));
 
   RealtimeChannel? _channel;
   Timer? _debounce;
@@ -81,63 +81,10 @@ class Repo extends ChangeNotifier {
     return null;
   }
 
-  /// A manager reads no tables with money: bikes, statuses and alerts come
-  /// from the manager_* functions. Realtime sends a manager no changes (the
-  /// tables are closed to her), so this refreshes every minute while open.
-  Future<void> _loadManager() async {
-    try {
-      final results = await Future.wait<dynamic>([
-        client.rpc('manager_bikes'),
-        client.rpc('manager_alerts'),
-        client.from('settings').select().maybeSingle(),
-      ]);
-      managerBikes = [for (final b in (results[0] as List? ?? const [])) ManagerBike.fromJson((b as Map).cast())];
-      managerAlerts = [for (final a in (results[1] as List? ?? const [])) ManagerAlert.fromJson((a as Map).cast())];
-      final s = results[2] as Map<String, dynamic>?;
-      settings = s == null ? TeamSettings.fallback : TeamSettings.fromRow(s);
-      openAlerts = managerAlerts
-          .where((a) => a.resolvedAt == null && a.createdAt.isAfter(AppPrefs.alertsSeenAt ?? DateTime(2000)))
-          .length;
-      loadError = null;
-    } catch (e) {
-      loadError = 'Couldn\'t load the latest data. Pull down to try again.';
-      debugPrint('manager load failed: $e');
-    }
-    _managerPoll ??= Timer.periodic(const Duration(minutes: 1), (_) => load());
-    notifyListeners();
-  }
-
-  ManagerBike? managerBike(String? id) => managerBikes.where((b) => b.id == id).firstOrNull;
-
-  /// The driver page calendar for a manager: statuses and excuse reasons, no amounts.
-  Future<Map<DateTime, ManagerDay>> managerCalendar(String vehicleId, DateTime from, DateTime to) async {
-    final rows = await client.rpc(
-      'manager_calendar',
-      params: {'p_vehicle_id': vehicleId, 'p_from': isoDate(from), 'p_to': isoDate(to)},
-    );
-    return {
-      for (final r in (rows as List? ?? const []))
-        if (ManagerDay.fromJson((r as Map).cast()) case final d) d.date: d,
-    };
-  }
-
-  /// When money arrived for a bike (newest first), without amounts.
-  Future<List<DateTime>> managerPaymentTimes(String vehicleId) async {
-    final rows = await client.rpc('manager_payment_times', params: {'p_vehicle_id': vehicleId});
-    return [for (final t in (rows as List? ?? const [])) DateTime.parse(t as String)];
-  }
-
-  /// Reports for a manager: percentages per bike.
-  Future<List<ManagerReportRow>> managerReport(DateTime from, DateTime to) async {
-    final rows = await client.rpc('manager_report', params: {'p_from': isoDate(from), 'p_to': isoDate(to)});
-    return [for (final r in (rows as List? ?? const [])) ManagerReportRow.fromJson((r as Map).cast())];
-  }
-
   /// Signs this phone out of the team (any role). The app goes back to Join.
   Future<void> leaveThisPhone() async {
     await client.rpc('leave_this_phone');
-    _managerPoll?.cancel();
-    _managerPoll = null;
+    manager.stop();
     me = null;
     await client.auth.signOut();
   }
@@ -264,7 +211,10 @@ class Repo extends ChangeNotifier {
   }
 
   Future<void> load() async {
-    if (isManager) return _loadManager();
+    if (isManager) {
+      manager.me = me;
+      return manager.load();
+    }
     final day = kigaliToday();
     try {
       final results = await Future.wait<dynamic>([
@@ -835,7 +785,7 @@ class Repo extends ChangeNotifier {
 
   @override
   void dispose() {
-    _managerPoll?.cancel();
+    manager.dispose();
     _debounce?.cancel();
     _channel?.unsubscribe();
     super.dispose();
