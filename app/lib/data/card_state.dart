@@ -170,7 +170,7 @@ List<DayCell> lastSevenDays(List<DueDay> dues, DateTime today) {
       DueStatus.onTime => DayCell.ok,
       DueStatus.late => DayCell.late,
       DueStatus.partial || DueStatus.partialOpen => DayCell.part,
-      DueStatus.unpaid => DayCell.miss,
+      DueStatus.missed => DayCell.miss,
       DueStatus.open => DayCell.due,
       DueStatus.rest => DayCell.rest,
       DueStatus.excused => DayCell.excused,

@@ -22,7 +22,15 @@ ReportData octoberData({List<Deposit> deposits = const []}) {
         vehicleId: id,
         day: oct(d),
         amountDue: rest ? 0 : 6000,
-        status: rest ? DueStatus.rest : status ?? DueStatus.onTime,
+        // As v_dues says since 0.9.1: a day settled after its Day missed time is missed
+        // (nothing by then) or partial (some by then); only one cleared in time is late.
+        status: rest
+            ? DueStatus.rest
+            : status == DueStatus.late && sent == 0
+            ? DueStatus.missed
+            : status == DueStatus.late && sent < 6000
+            ? DueStatus.partial
+            : status ?? DueStatus.onTime,
         paidByCutoff: sent,
       ),
     );
@@ -95,7 +103,8 @@ void main() {
       expect(r.expected, 186000 + 162000 + 162000);
       expect(r.rate, 98);
       expect(r.missed, 6); // Eric 7 + 20, Patrick 14, 21, 30, 31
-      expect(r.late, 9);
+      expect(r.partial, 1); // Eric 28: 3,000 by its Day missed time
+      expect(r.late, 2); // Eric 21, Patrick 22: cleared after the deadline, before the Day missed time
       expect(r.rest, 8);
       expect(r.owedNow, 6000);
       expect(r.insight, 'Most missed days: RD 907 F, 4 days with nothing paid in time.');
@@ -110,7 +119,7 @@ void main() {
         162000,
         93,
         4,
-        5,
+        1,
       ]);
     });
 
@@ -129,15 +138,18 @@ void main() {
       expect(r.rows.length, 3);
     });
 
-    test('a day paid ahead by credit is not missed; nothing paid by its cutoff but covered late is', () {
+    test('missed, partial and late follow the database (Settings-based) statuses', () {
       ReportDue due(DueStatus s, {int inTime = 0}) =>
           ReportDue(vehicleId: 'v', day: oct(1), amountDue: 6000, status: s, paidByCutoff: inTime);
       final ahead = due(DueStatus.onTime, inTime: 6000);
-      final behind = due(DueStatus.late);
+      final late = due(DueStatus.late, inTime: 6000);
       final partly = due(DueStatus.partial, inTime: 3000);
-      final nothing = due(DueStatus.unpaid);
+      final nothing = due(DueStatus.missed);
       final today = due(DueStatus.open);
-      expect([ahead.missed, behind.missed, partly.missed, nothing.missed, today.missed], [false, true, false, true, false]);
+      final all = [ahead, late, partly, nothing, today];
+      expect([for (final d in all) d.missed], [false, false, false, true, false]);
+      expect([for (final d in all) d.partial], [false, false, true, false, false], reason: 'partial is not missed');
+      expect([for (final d in all) d.paidLate], [false, true, false, false, false]);
     });
 
     test('daily bars for a month, labelled every 7 days', () {
@@ -176,8 +188,10 @@ void main() {
       final eric = r.calendar['v2']!;
       expect(eric.length, 31);
       expect(eric[3], DayCell.rest); // Sun 4 Oct
-      expect(eric[6], DayCell.late); // 7 Oct
+      expect(eric[6], DayCell.miss); // 7 Oct: nothing by its Day missed time, paid on the 8th
       expect(eric[7], DayCell.ok);
+      expect(eric[20], DayCell.late); // 21 Oct: after the deadline, before the Day missed time
+      expect(eric[27], DayCell.part); // 28 Oct: 3,000 by its Day missed time
     });
 
     test('switched-off vehicles stay listed (last); ones not started yet are left out', () {
@@ -208,7 +222,7 @@ void main() {
     test("deleted vehicles (not in the list) don't count anywhere", () {
       final data = ReportData(
         vehicles: [v1],
-        dues: [ReportDue(vehicleId: 'deleted', day: oct(3), amountDue: 6000, status: DueStatus.unpaid)],
+        dues: [ReportDue(vehicleId: 'deleted', day: oct(3), amountDue: 6000, status: DueStatus.missed)],
         payments: [
           ReportPayment(vehicleId: 'deleted', amount: 6000, day: oct(1)),
           ReportPayment(vehicleId: 'v1', amount: 6000, day: oct(1)),
