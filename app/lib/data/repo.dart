@@ -9,6 +9,7 @@ import '../push/push_service.dart';
 import '../reader/reader_service.dart';
 import 'excuses.dart';
 import 'history.dart';
+import 'manager.dart';
 import 'messages.dart';
 import 'models.dart';
 import 'report.dart';
@@ -48,6 +49,12 @@ class Repo extends ChangeNotifier {
   bool loaded = false;
   String? loadError;
 
+  /// A manager's phone: no amounts anywhere. Loaded through the manager_* functions only.
+  bool get isManager => me?.role == 'manager';
+  List<ManagerBike> managerBikes = const [];
+  List<ManagerAlert> managerAlerts = const [];
+  Timer? _managerPoll;
+
   RealtimeChannel? _channel;
   Timer? _debounce;
 
@@ -73,6 +80,115 @@ class Repo extends ChangeNotifier {
     return null;
   }
 
+  /// A manager reads no tables with money: bikes, statuses and alerts come
+  /// from the manager_* functions. Realtime sends a manager no changes (the
+  /// tables are closed to her), so this refreshes every minute while open.
+  Future<void> _loadManager() async {
+    try {
+      final results = await Future.wait<dynamic>([
+        client.rpc('manager_bikes'),
+        client.rpc('manager_alerts'),
+        client.from('settings').select().maybeSingle(),
+      ]);
+      managerBikes = [for (final b in (results[0] as List? ?? const [])) ManagerBike.fromJson((b as Map).cast())];
+      managerAlerts = [for (final a in (results[1] as List? ?? const [])) ManagerAlert.fromJson((a as Map).cast())];
+      final s = results[2] as Map<String, dynamic>?;
+      settings = s == null ? TeamSettings.fallback : TeamSettings.fromRow(s);
+      openAlerts = managerAlerts
+          .where((a) => a.resolvedAt == null && a.createdAt.isAfter(AppPrefs.alertsSeenAt ?? DateTime(2000)))
+          .length;
+      loadError = null;
+    } catch (e) {
+      loadError = 'Couldn\'t load the latest data. Pull down to try again.';
+      debugPrint('manager load failed: $e');
+    }
+    _managerPoll ??= Timer.periodic(const Duration(minutes: 1), (_) => load());
+    notifyListeners();
+  }
+
+  ManagerBike? managerBike(String? id) => managerBikes.where((b) => b.id == id).firstOrNull;
+
+  /// The driver page calendar for a manager: statuses and excuse reasons, no amounts.
+  Future<Map<DateTime, ManagerDay>> managerCalendar(String vehicleId, DateTime from, DateTime to) async {
+    final rows = await client.rpc(
+      'manager_calendar',
+      params: {'p_vehicle_id': vehicleId, 'p_from': isoDate(from), 'p_to': isoDate(to)},
+    );
+    return {
+      for (final r in (rows as List? ?? const []))
+        if (ManagerDay.fromJson((r as Map).cast()) case final d) d.date: d,
+    };
+  }
+
+  /// When money arrived for a bike (newest first), without amounts.
+  Future<List<DateTime>> managerPaymentTimes(String vehicleId) async {
+    final rows = await client.rpc('manager_payment_times', params: {'p_vehicle_id': vehicleId});
+    return [for (final t in (rows as List? ?? const [])) DateTime.parse(t as String)];
+  }
+
+  /// Reports for a manager: percentages per bike.
+  Future<List<ManagerReportRow>> managerReport(DateTime from, DateTime to) async {
+    final rows = await client.rpc('manager_report', params: {'p_from': isoDate(from), 'p_to': isoDate(to)});
+    return [for (final r in (rows as List? ?? const [])) ManagerReportRow.fromJson((r as Map).cast())];
+  }
+
+  /// Signs this phone out of the team (any role). The app goes back to Join.
+  Future<void> leaveThisPhone() async {
+    await client.rpc('leave_this_phone');
+    _managerPoll?.cancel();
+    _managerPoll = null;
+    me = null;
+    await client.auth.signOut();
+  }
+
+  // ---- The team (owners) ----
+
+  /// Every phone on the team (owners only; empty for anyone else).
+  Future<List<TeamPhone>> teamPhones() async {
+    final rows = await client.rpc('team_phones');
+    return [for (final r in (rows as List? ?? const [])) TeamPhone.fromJson((r as Map).cast())];
+  }
+
+  /// Open requests: new phones asking to sign in as someone, demote/remove an owner.
+  Future<List<TeamRequest>> teamRequests() async {
+    final rows = await client
+        .from('team_requests')
+        .select()
+        .isFilter('decided_at', null)
+        .gt('expires_at', DateTime.now().toUtc().toIso8601String())
+        .order('created_at', ascending: false);
+    return [for (final r in rows) TeamRequest.fromJson(r)];
+  }
+
+  /// The team log, newest first.
+  Future<List<TeamLogEntry>> teamLog() async {
+    final rows = await client.from('team_log').select().order('at', ascending: false).limit(100);
+    return [for (final r in rows) TeamLogEntry.fromJson(r)];
+  }
+
+  /// Each returns the database's status: ok / approved / rejected, needs_approval,
+  /// not_allowed, last_owner, expired, not_owner or not_found.
+  Future<String> setMemberRole(String memberId, String role) =>
+      _teamCall('set_member_role', {'p_member_id': memberId, 'p_role': role});
+  Future<String> removeMember(String memberId) => _teamCall('remove_member', {'p_member_id': memberId});
+  Future<String> signOutDevice(String deviceId) => _teamCall('sign_out_device', {'p_device_id': deviceId});
+  Future<String> decideRequest(String requestId, {required bool approve, bool signOutOld = false}) => _teamCall(
+    'decide_team_request',
+    {'p_request_id': requestId, 'p_approve': approve, 'p_sign_out_old': signOutOld},
+  );
+
+  Future<String> _teamCall(String fn, Map<String, dynamic> params) async {
+    final res = await client.rpc(fn, params: params);
+    await load();
+    return (res as Map)['status'] as String? ?? 'unknown';
+  }
+
+  /// For a phone waiting after "I've joined before": pending, approved, rejected, expired or none.
+  Future<String> linkRequestStatus() async {
+    final res = await client.rpc('my_link_request');
+    return (res as Map)['status'] as String? ?? 'none';
+  }
+
   /// Names already on the team, for "I've joined before". Throws [JoinError].
   Future<List<Member>> teamMembers(String code) async {
     final res = await client.rpc('team_members', params: {'p_code': code}) as Map<String, dynamic>;
@@ -81,6 +197,7 @@ class Repo extends ChangeNotifier {
   }
 
   Future<void> load() async {
+    if (isManager) return _loadManager();
     final day = kigaliToday();
     try {
       final results = await Future.wait<dynamic>([
@@ -155,6 +272,7 @@ class Repo extends ChangeNotifier {
       'settings',
       'message_templates',
       'excused_days',
+      'team_requests',
     ]) {
       channel = channel.onPostgresChanges(
         event: PostgresChangeEvent.all,
@@ -169,14 +287,6 @@ class Repo extends ChangeNotifier {
   void _scheduleReload() {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), load);
-  }
-
-  /// Minutes since the most recent Reader check, or null if there is no Reader.
-  int? get readerMinutesAgo {
-    final checks = devices.where((d) => d.isReader && d.lastCheckedAt != null).map((d) => d.lastCheckedAt!);
-    if (checks.isEmpty) return null;
-    final latest = checks.reduce((a, b) => a.isAfter(b) ? a : b);
-    return DateTime.now().difference(latest).inMinutes;
   }
 
   /// This phone's member is the team's owner (excused days, ownership plans).
@@ -658,6 +768,7 @@ class Repo extends ChangeNotifier {
 
   @override
   void dispose() {
+    _managerPoll?.cancel();
     _debounce?.cancel();
     _channel?.unsubscribe();
     super.dispose();
@@ -745,5 +856,89 @@ String joinErrorMessage(String code) => switch (code) {
   'too_many_attempts' => 'Too many wrong codes. Wait an hour, then try again.',
   'team_code_not_set' => 'The team code hasn\'t been set up yet.',
   'member_not_found' => 'That name is no longer on the team.',
+  'approval_needed' => 'An owner has to approve this phone. Ask them to open Settings → Team.',
+  'request_pending_elsewhere' => 'Another phone is already waiting to sign in with that name. Ask an owner.',
+  'rejected' => 'An owner turned this phone down. Ask them if it was a mistake.',
+  'expired' => 'Nobody approved this phone within a day. Try again, and tell an owner.',
   _ => 'Something went wrong. Check your connection and try again.',
 };
+
+/// A phone on the team (team_phones()).
+class TeamPhone {
+  const TeamPhone({
+    required this.id,
+    required this.memberId,
+    required this.isReader,
+    required this.thisPhone,
+    required this.createdAt,
+    this.lastSeen,
+  });
+  final String id;
+  final String memberId;
+  final bool isReader;
+  final bool thisPhone;
+  final DateTime createdAt;
+  final DateTime? lastSeen;
+
+  factory TeamPhone.fromJson(Map<String, dynamic> j) => TeamPhone(
+    id: j['id'] as String,
+    memberId: j['member_id'] as String,
+    isReader: j['is_reader'] as bool? ?? false,
+    thisPhone: j['this_phone'] as bool? ?? false,
+    createdAt: DateTime.parse(j['created_at'] as String),
+    lastSeen: [j['last_checked_at'], j['updated_at']]
+        .whereType<String>()
+        .map(DateTime.parse)
+        .fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a),
+  );
+}
+
+/// An open request waiting for an owner (team_requests).
+class TeamRequest {
+  const TeamRequest({
+    required this.id,
+    required this.kind,
+    required this.memberId,
+    required this.createdAt,
+    required this.expiresAt,
+    this.requestedBy,
+    this.newRole,
+  });
+  final String id;
+
+  /// link (a new phone asks to sign in as memberId), demote or remove (an owner asks).
+  final String kind;
+  final String memberId;
+  final String? requestedBy;
+  final String? newRole;
+  final DateTime createdAt;
+  final DateTime expiresAt;
+
+  factory TeamRequest.fromJson(Map<String, dynamic> j) => TeamRequest(
+    id: j['id'] as String,
+    kind: j['kind'] as String,
+    memberId: j['member_id'] as String,
+    requestedBy: j['requested_by'] as String?,
+    newRole: j['new_role'] as String?,
+    createdAt: DateTime.parse(j['created_at'] as String),
+    expiresAt: DateTime.parse(j['expires_at'] as String),
+  );
+}
+
+/// One line of the team log.
+class TeamLogEntry {
+  const TeamLogEntry({required this.at, required this.action, this.actor, this.memberId, this.detail});
+  final DateTime at;
+  final String action;
+  final String? actor;
+  final String? memberId;
+  final String? detail;
+
+  factory TeamLogEntry.fromJson(Map<String, dynamic> j) => TeamLogEntry(
+    at: DateTime.parse(j['at'] as String),
+    action: j['action'] as String,
+    actor: j['actor'] as String?,
+    memberId: j['member_id'] as String?,
+    detail: j['detail'] as String?,
+  );
+}

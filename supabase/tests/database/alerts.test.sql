@@ -22,8 +22,12 @@ insert into auth.users (id) values
 
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c1","role":"authenticated"}';
 select is(public.join_team('test-team-code', 'Aline') ->> 'ok', 'true', 'Aline joins');
+-- Since 0.9.0 "I'm new" makes a manager; an owner promotes (here: straight in the database).
+select set_config('app.team_change', 'on', true); update public.members set role = 'member' where name = 'Aline'; select set_config('app.team_change', 'off', true);
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c2","role":"authenticated"}';
 select is(public.join_team('test-team-code', 'Kevin') ->> 'ok', 'true', 'Kevin joins');
+-- Since 0.9.0 "I'm new" makes a manager; an owner promotes (here: straight in the database).
+select set_config('app.team_change', 'on', true); update public.members set role = 'member' where name = 'Kevin'; select set_config('app.team_change', 'off', true);
 
 -- ---- register_push ----
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c1","role":"authenticated"}';

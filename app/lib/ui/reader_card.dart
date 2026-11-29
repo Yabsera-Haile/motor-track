@@ -108,7 +108,7 @@ class _ReaderCardState extends State<ReaderCard> {
                         width: 10,
                         height: 10,
                         decoration: BoxDecoration(
-                          color: _quiet(d.lastCheckedAt) ? Palette.bad : Palette.ok,
+                          color: _quiet(d.lastCheckedAt, repo.settings.readerSilenceHours) ? Palette.bad : Palette.ok,
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -137,7 +137,8 @@ class _ReaderCardState extends State<ReaderCard> {
     },
   );
 
-  static bool _quiet(DateTime? t) => t == null || DateTime.now().difference(t) > const Duration(hours: 6);
+  /// Quiet past the "Reader offline alert" time in Settings (the same one the alert uses).
+  static bool _quiet(DateTime? t, int hours) => t == null || DateTime.now().difference(t) >= Duration(hours: hours);
 
   Widget _notAndroid() => const ListTile(
     title: Text('Read M-Money SMS on this phone'),

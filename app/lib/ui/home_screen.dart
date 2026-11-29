@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/card_state.dart';
 import '../data/models.dart';
 import '../data/phone.dart';
+import '../data/readers.dart';
 import '../data/repo.dart';
 import '../format.dart';
 import '../prefs.dart';
@@ -97,7 +98,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AlertsScreen(repo: repo))),
                 ),
                 const SizedBox(height: 8),
-                _SummaryCard(summary: summary, deadline: deadline, readerMinutes: repo.readerMinutesAgo),
+                _SummaryCard(
+                  summary: summary,
+                  deadline: deadline,
+                  // Managers never get this screen (they have their own Home); the Reader line is the team's.
+                  readers: readerEntries(
+                    repo.devices,
+                    repo.memberName,
+                    now: DateTime.now(),
+                    silenceHours: repo.settings.readerSilenceHours,
+                  ),
+                ),
                 if (repo.loadError != null) ...[const SizedBox(height: 10), _Banner(text: repo.loadError!)],
                 if (ReaderService.supported &&
                     AppPrefs.readerWanted &&
@@ -239,10 +250,10 @@ class _Header extends StatelessWidget {
 }
 
 class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({required this.summary, required this.deadline, required this.readerMinutes});
+  const _SummaryCard({required this.summary, required this.deadline, required this.readers});
   final TodaySummary summary;
   final String deadline;
-  final int? readerMinutes;
+  final List<ReaderEntry> readers;
 
   @override
   Widget build(BuildContext context) {
@@ -250,13 +261,12 @@ class _SummaryCard extends StatelessWidget {
     final paidFlex = s.expected == 0 ? 0 : (s.paidAmount * 1000 ~/ s.expected);
     final partFlex = s.expected == 0 ? 0 : (s.partialAmount * 1000 ~/ s.expected);
     final restFlex = (1000 - paidFlex - partFlex).clamp(0, 1000);
-    final reader = switch (readerMinutes) {
-      null => ('No Reader set up', Palette.warn),
-      < 1 => ('Readers checked just now', Palette.ok),
-      < 60 => ('Readers checked ${readerMinutes!} min ago', Palette.ok),
-      < 360 => ('Readers checked ${readerMinutes! ~/ 60} h ago', Palette.ok),
-      _ => ('No Reader check for ${readerMinutes! ~/ 60} h', Palette.bad),
-    };
+    // Red when any Reader has been quiet past the "Reader offline alert" time, else green.
+    final dot = readers.isEmpty
+        ? Palette.warn
+        : readers.any((r) => r.quiet)
+        ? Palette.bad
+        : Palette.ok;
 
     return Card(
       child: Padding(
@@ -335,14 +345,30 @@ class _SummaryCard extends StatelessWidget {
                 Container(
                   width: 8,
                   height: 8,
-                  decoration: BoxDecoration(color: reader.$2, shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
                 ),
                 const SizedBox(width: 6),
                 Flexible(
-                  child: Text(
-                    reader.$1,
+                  child: Text.rich(
+                    TextSpan(
+                      style: const TextStyle(fontSize: 13, color: Palette.ink2),
+                      children: readers.isEmpty
+                          ? const [TextSpan(text: 'No Reader set up')]
+                          : [
+                              TextSpan(text: readers.length == 1 ? 'Reader: ' : 'Readers: '),
+                              for (final (i, r) in readers.indexed) ...[
+                                if (i > 0) const TextSpan(text: ' · '),
+                                TextSpan(
+                                  text: '${r.name} ${r.ago}',
+                                  style: r.quiet
+                                      ? const TextStyle(color: Palette.bad, fontWeight: FontWeight.w600)
+                                      : null,
+                                ),
+                              ],
+                            ],
+                    ),
+                    semanticsLabel: readerLineText(readers),
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13, color: Palette.ink2),
                   ),
                 ),
               ],

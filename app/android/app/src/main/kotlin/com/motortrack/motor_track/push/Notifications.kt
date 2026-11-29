@@ -57,6 +57,8 @@ object Notifications {
                 when (type) {
                     "test" -> open(context, "home", key)
                     "payment" -> open(context, "vehicle", key, vehicleId = vehicleId)
+                    // A new phone asks to sign in, or an owner asks for approval: Settings → Team.
+                    "team_request" -> open(context, "team", key)
                     else -> open(context, "alerts", key, alertId = alertId)
                 },
             )

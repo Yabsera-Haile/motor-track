@@ -6,6 +6,7 @@ import 'data/repo.dart';
 import 'prefs.dart';
 import 'theme.dart';
 import 'ui/join_screen.dart';
+import 'ui/manager_screens.dart';
 import 'ui/onboarding_screen.dart';
 import 'ui/shell.dart';
 
@@ -83,6 +84,16 @@ class _GateState extends State<Gate> {
             await _enter();
             setState(() => _joined = true);
           },
+        );
+      }
+      // A manager gets her own app: no amounts, no Deposits, no settings.
+      if (repo.isManager) {
+        return ManagerShell(
+          repo: repo,
+          onSignedOut: () => setState(() {
+            _joined = false;
+            _starting = _start();
+          }),
         );
       }
       return AppShell(repo: repo);

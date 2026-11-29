@@ -17,6 +17,8 @@ insert into public.vehicles (id, driver_name, plate, phone, momo_usernames, amou
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000c1');
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c1","role":"authenticated"}';
 select is(public.join_team('test-team-code', 'Aline') ->> 'ok', 'true', 'Aline joins');
+-- Since 0.9.0 "I'm new" makes a manager; an owner promotes (here: straight in the database).
+select set_config('app.team_change', 'on', true); update public.members set role = 'member' where name = 'Aline'; select set_config('app.team_change', 'off', true);
 set local role authenticated;
 
 -- ---- FT Id on manual payments ----

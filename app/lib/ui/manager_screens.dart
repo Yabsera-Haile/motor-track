@@ -1,0 +1,867 @@
+// The app for a manager: bikes, statuses, day colours and percentages; Call
+// and Message drivers. No amount is ever loaded, so none can be shown.
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../data/card_state.dart';
+import '../data/history.dart' show calendarDays;
+import '../data/manager.dart';
+import '../data/messages.dart' show smsUri;
+import '../data/models.dart' show DueStatus;
+import '../data/repo.dart';
+import '../format.dart';
+import '../prefs.dart';
+import '../push/push_service.dart';
+import '../theme.dart';
+import '../version.dart';
+import 'call_driver.dart';
+import 'vehicle_card.dart' show DayStrip, StatusPill, toneText;
+
+/// Bottom navigation for a manager: Home, Reports, Settings (sign out and version only). No Deposits.
+class ManagerShell extends StatefulWidget {
+  const ManagerShell({super.key, required this.repo, required this.onSignedOut});
+  final Repo repo;
+  final VoidCallback onSignedOut;
+
+  @override
+  State<ManagerShell> createState() => _ManagerShellState();
+}
+
+class _ManagerShellState extends State<ManagerShell> with WidgetsBindingObserver {
+  int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.repo.registerPush();
+    // A tapped notification (managers only get "not paid" and Day missed): open the alerts.
+    PushService.onOpened(_openFromNotification);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openFromNotification());
+  }
+
+  Future<void> _openFromNotification() async {
+    final action = await PushService.takeOpenAction();
+    if (action == null || !mounted) return;
+    final nav = Navigator.of(context)..popUntil((r) => r.isFirst);
+    setState(() => _tab = 0);
+    if (action.open == 'home') return;
+    await nav.push(MaterialPageRoute<void>(builder: (_) => ManagerAlertsScreen(repo: widget.repo)));
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) widget.repo.load();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: IndexedStack(
+      index: _tab,
+      children: [
+        ManagerHomeScreen(repo: widget.repo),
+        ManagerReportsScreen(repo: widget.repo, visible: _tab == 1),
+        ManagerSettingsScreen(repo: widget.repo, onSignedOut: widget.onSignedOut),
+      ],
+    ),
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: _tab,
+      onDestinationSelected: (i) => setState(() => _tab = i),
+      destinations: const [
+        NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+        NavigationDestination(
+          icon: Icon(Icons.bar_chart_outlined),
+          selectedIcon: Icon(Icons.bar_chart),
+          label: 'Reports',
+        ),
+        NavigationDestination(icon: Icon(Icons.tune_outlined), selectedIcon: Icon(Icons.tune), label: 'Settings'),
+      ],
+    ),
+  );
+}
+
+// ------------------------------------------------------------------- Home
+
+class ManagerHomeScreen extends StatefulWidget {
+  const ManagerHomeScreen({super.key, required this.repo});
+  final Repo repo;
+
+  @override
+  State<ManagerHomeScreen> createState() => _ManagerHomeScreenState();
+}
+
+class _ManagerHomeScreenState extends State<ManagerHomeScreen> {
+  bool _notPaidOnly = false;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.repo,
+    builder: (context, _) {
+      final repo = widget.repo;
+      final today = kigaliToday();
+      final now = kigaliNow();
+      final states = {
+        for (final b in repo.managerBikes)
+          b.id: describeManagerCard(
+            b,
+            deadline: repo.settings.deadline,
+            today: today,
+            now: now,
+            grace: repo.settings.grace,
+          ),
+      };
+      final shown = repo.managerBikes
+          .where((b) => !_notPaidOnly || isNotPaidYet(b.asVehicle, states[b.id]!.kind) || b.owed.isNotEmpty)
+          .toList();
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(headerDate(today)),
+          actions: [
+            IconButton(
+              tooltip: 'Alerts',
+              onPressed: () =>
+                  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ManagerAlertsScreen(repo: repo))),
+              icon: Badge(
+                isLabelVisible: repo.openAlerts > 0,
+                label: Text('${repo.openAlerts}'),
+                child: const Icon(Icons.notifications_outlined),
+              ),
+            ),
+          ],
+        ),
+        body: RefreshIndicator(
+          onRefresh: repo.load,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            children: [
+              if (repo.loadError != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(repo.loadError!, style: const TextStyle(color: Palette.bad)),
+                ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: const Text('All'),
+                    selected: !_notPaidOnly,
+                    onSelected: (_) => setState(() => _notPaidOnly = false),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Not paid'),
+                    selected: _notPaidOnly,
+                    onSelected: (_) => setState(() => _notPaidOnly = true),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (shown.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('Nothing to show.', style: TextStyle(color: Palette.ink2)),
+                ),
+              for (final b in shown)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: ManagerBikeCard(
+                    bike: b,
+                    state: states[b.id]!,
+                    today: today,
+                    onOpen: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ManagerBikeScreen(repo: repo, bikeId: b.id),
+                      ),
+                    ),
+                    onCall: () => callDriver(context, b.asVehicle),
+                    onMessage: () => showManagerMessage(context, b),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class ManagerBikeCard extends StatelessWidget {
+  const ManagerBikeCard({
+    super.key,
+    required this.bike,
+    required this.state,
+    required this.today,
+    required this.onOpen,
+    required this.onCall,
+    required this.onMessage,
+  });
+  final ManagerBike bike;
+  final CardState state;
+  final DateTime today;
+  final VoidCallback onOpen;
+  final VoidCallback onCall;
+  final VoidCallback onMessage;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: InkWell(
+      onTap: onOpen,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${bike.plate} · ${bike.driverName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                IconButton(
+                  onPressed: onMessage,
+                  tooltip: 'Message ${bike.driverName}',
+                  icon: const Icon(Icons.sms_outlined),
+                ),
+                IconButton(
+                  onPressed: onCall,
+                  tooltip: 'Call ${bike.driverName}',
+                  icon: const Icon(Icons.call_outlined),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        StatusPill(state: state),
+                        const SizedBox(height: 6),
+                        Text(
+                          state.note,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: toneText(state.noteTone, muted: true),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  DayStrip(days: managerLastSeven(bike.last7, today), today: today),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+// ------------------------------------------------------------- Driver page
+
+class ManagerBikeScreen extends StatefulWidget {
+  const ManagerBikeScreen({super.key, required this.repo, required this.bikeId});
+  final Repo repo;
+  final String bikeId;
+
+  @override
+  State<ManagerBikeScreen> createState() => _ManagerBikeScreenState();
+}
+
+class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
+  late final List<DateTime> _days = calendarDays(kigaliToday());
+  late Future<(Map<DateTime, ManagerDay>, List<DateTime>)> _data = _load();
+  DateTime? _selected;
+
+  Future<(Map<DateTime, ManagerDay>, List<DateTime>)> _load() async => (
+    await widget.repo.managerCalendar(widget.bikeId, _days.first, _days.last),
+    await widget.repo.managerPaymentTimes(widget.bikeId),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = widget.repo;
+    final b = repo.managerBike(widget.bikeId);
+    if (b == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('This bike is no longer listed.')),
+      );
+    }
+    final today = kigaliToday();
+    final state = describeManagerCard(
+      b,
+      deadline: repo.settings.deadline,
+      today: today,
+      now: kigaliNow(),
+      grace: repo.settings.grace,
+    );
+    return Scaffold(
+      appBar: AppBar(title: Text(b.plate)),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          setState(() => _data = _load());
+          await repo.load();
+        },
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+          children: [
+            Text(b.driverName, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text(
+              b.phone.isEmpty ? 'No phone number' : b.phone,
+              style: const TextStyle(fontSize: 14, color: Palette.ink2),
+            ),
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: StatusPill(state: state),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(state.note, style: TextStyle(fontSize: 14, color: toneText(state.noteTone, muted: true))),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => showManagerMessage(context, b),
+                            icon: const Icon(Icons.sms_outlined, size: 20),
+                            label: const Text('Message driver'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        CallButton(onPressed: () => callDriver(context, b.asVehicle)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            FutureBuilder(
+              future: _data,
+              builder: (context, snap) {
+                if (snap.hasError) return const Text("Couldn't load the calendar. Pull down to try again.");
+                final data = snap.data;
+                if (data == null) {
+                  return const Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                final (calendar, times) = data;
+                final selected = _selected ?? today;
+                final day = calendar[selected];
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Text('Last 5 weeks', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 12),
+                            for (var w = 0; w < 5; w++)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Row(
+                                  children: [
+                                    for (var i = 0; i < 7; i++)
+                                      Expanded(
+                                        child: Padding(
+                                          padding: EdgeInsets.only(left: i == 0 ? 0 : 6),
+                                          child: _DaySquare(
+                                            day: _days[w * 7 + i],
+                                            cell: calendar[_days[w * 7 + i]] == null
+                                                ? (_days[w * 7 + i].isAfter(today) ? DayCell.future : DayCell.none)
+                                                : cellForManagerStatus(calendar[_days[w * 7 + i]]!.status),
+                                            selected: _days[w * 7 + i] == selected,
+                                            onTap: () => setState(() => _selected = _days[w * 7 + i]),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            const SizedBox(height: 8),
+                            Text(
+                              '${weekdayShort[selected.weekday - 1]} ${shortDate(selected)} · ${managerDayLabel(day)}',
+                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Text('Payments', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 6),
+                            if (times.isEmpty) const Text('No payments yet.', style: TextStyle(color: Palette.ink2)),
+                            for (final t in times.take(30))
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 4),
+                                child: Text(
+                                  '${shortDate(toKigali(t))} · ${kigaliTime(t)}',
+                                  style: const TextStyle(fontSize: 14),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Paid on time", "Partly paid", "Excused · Sick"… for a tapped day.
+String managerDayLabel(ManagerDay? d) {
+  if (d == null) return 'Nothing due';
+  return switch (d.status) {
+    DueStatus.onTime => 'Paid on time',
+    DueStatus.late => 'Paid late',
+    DueStatus.partialOpen => 'Partly paid, still open',
+    DueStatus.partial => 'Partly paid',
+    DueStatus.open => 'Not paid yet',
+    DueStatus.unpaid => 'Unpaid',
+    DueStatus.rest => 'Rest day',
+    DueStatus.excused => 'Excused · ${d.excuseReason?.label ?? 'Other'}',
+  };
+}
+
+class _DaySquare extends StatelessWidget {
+  const _DaySquare({required this.day, required this.cell, required this.selected, required this.onTap});
+  final DateTime day;
+  final DayCell cell;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg, border) = switch (cell) {
+      DayCell.ok => (Palette.ok, Colors.white, null),
+      DayCell.late => (Palette.late, Palette.ink, null),
+      DayCell.part => (Palette.warnBg, Palette.warn, Border.all(color: Palette.lateLine, width: 2)),
+      DayCell.miss => (Palette.missFill, Palette.bad, Border.all(color: Palette.missLine, width: 2)),
+      DayCell.rest => (Palette.rest, Palette.ink2, null),
+      DayCell.excused => (Palette.excused, Palette.excusedInk, Border.all(color: Palette.excusedInk)),
+      DayCell.due => (Palette.surface, Palette.ink, Border.all(color: Palette.ink, width: 2)),
+      DayCell.none || DayCell.future => (Palette.surface, Palette.ink3, Border.all(color: Palette.control)),
+    };
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${weekdayLong[day.weekday - 1]} ${shortDate(day)}: ${cell.name}',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: AspectRatio(
+          aspectRatio: 1,
+          child: Container(
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(8),
+              border: selected ? Border.all(color: Palette.blue, width: 3) : border,
+            ),
+            child: Text(
+              '${day.day}',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: fg),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- Reports
+
+class ManagerReportsScreen extends StatefulWidget {
+  const ManagerReportsScreen({super.key, required this.repo, required this.visible});
+  final Repo repo;
+  final bool visible;
+
+  @override
+  State<ManagerReportsScreen> createState() => _ManagerReportsScreenState();
+}
+
+class _ManagerReportsScreenState extends State<ManagerReportsScreen> {
+  int _weeks = 4;
+  Future<List<ManagerReportRow>>? _rows;
+
+  Future<List<ManagerReportRow>> _load() {
+    final today = kigaliToday();
+    final monday = today.subtract(Duration(days: today.weekday - 1));
+    return widget.repo.managerReport(monday.subtract(Duration(days: 7 * (_weeks - 1))), today);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.visible) _rows ??= _load();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Reports')),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          setState(() => _rows = _load());
+          await _rows;
+        },
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          children: [
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final w in const [1, 4, 12])
+                  ChoiceChip(
+                    label: Text(w == 1 ? 'This week' : 'Last $w weeks'),
+                    selected: _weeks == w,
+                    onSelected: (_) => setState(() {
+                      _weeks = w;
+                      _rows = _load();
+                    }),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'In percent of the days due. Rest and excused days don\'t count.',
+              style: TextStyle(fontSize: 13, color: Palette.ink2),
+            ),
+            const SizedBox(height: 10),
+            FutureBuilder<List<ManagerReportRow>>(
+              future: _rows,
+              builder: (context, snap) {
+                if (snap.hasError) return const Text("Couldn't load the report. Pull down to try again.");
+                final rows = snap.data;
+                if (rows == null) {
+                  return const Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                return Column(children: [for (final r in rows) _ReportCard(row: r)]);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String pct(int? p) => p == null ? '–' : '$p%';
+
+class _ReportCard extends StatelessWidget {
+  const _ReportCard({required this.row});
+  final ManagerReportRow row;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.only(bottom: 10),
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '${row.plate} · ${row.driverName}${row.isActive ? '' : ' (off)'}',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _Pct('Collected', row.collectionPct),
+              _Pct('On time', row.onTimePct),
+              _Pct('Late', row.latePct),
+              _Pct('Missed', row.missedPct, bad: true),
+            ],
+          ),
+          if (row.weekly.length > 1) ...[
+            const SizedBox(height: 12),
+            const Text('Collected, week by week', style: TextStyle(fontSize: 12, color: Palette.ink2)),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 56,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (final (week, p) in row.weekly)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: Tooltip(
+                          message: '${shortDate(week)}: ${pct(p)}',
+                          child: Container(
+                            height: 6 + 44 * ((p ?? 0).clamp(0, 100) / 100),
+                            decoration: BoxDecoration(color: Palette.ink, borderRadius: BorderRadius.circular(3)),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+class _Pct extends StatelessWidget {
+  const _Pct(this.label, this.value, {this.bad = false});
+  final String label;
+  final int? value;
+  final bool bad;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          pct(value),
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            fontFeatures: tabular,
+            color: bad && (value ?? 0) > 0 ? Palette.bad : Palette.ink,
+          ),
+        ),
+        Text(label, style: const TextStyle(fontSize: 12, color: Palette.ink2)),
+      ],
+    ),
+  );
+}
+
+// ----------------------------------------------------------------- Alerts
+
+class ManagerAlertsScreen extends StatefulWidget {
+  const ManagerAlertsScreen({super.key, required this.repo});
+  final Repo repo;
+
+  @override
+  State<ManagerAlertsScreen> createState() => _ManagerAlertsScreenState();
+}
+
+class _ManagerAlertsScreenState extends State<ManagerAlertsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    AppPrefs.alertsSeenAt = DateTime.now().toUtc();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.repo,
+    builder: (context, _) {
+      final alerts = widget.repo.managerAlerts;
+      return Scaffold(
+        appBar: AppBar(title: const Text('Alerts')),
+        body: RefreshIndicator(
+          onRefresh: widget.repo.load,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            children: [
+              if (alerts.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('No alerts.', style: TextStyle(color: Palette.ink2)),
+                ),
+              for (final a in alerts)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: ListTile(
+                    leading: Icon(
+                      a.type == 'short_deadline' ? Icons.schedule : Icons.event_busy,
+                      color: a.resolvedAt == null ? Palette.bad : Palette.ink2,
+                    ),
+                    title: Text(a.title),
+                    subtitle: Text(
+                      '${a.body}\n${shortDate(toKigali(a.createdAt))} ${kigaliTime(a.createdAt)}'
+                      '${a.resolvedAt == null ? '' : ' · resolved'}',
+                    ),
+                    isThreeLine: true,
+                    onTap: a.vehicleId == null || widget.repo.managerBike(a.vehicleId) == null
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => ManagerBikeScreen(repo: widget.repo, bikeId: a.vehicleId!),
+                            ),
+                          ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+// --------------------------------------------------------------- Settings
+
+class ManagerSettingsScreen extends StatelessWidget {
+  const ManagerSettingsScreen({super.key, required this.repo, required this.onSignedOut});
+  final Repo repo;
+  final VoidCallback onSignedOut;
+
+  Future<void> _signOut(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sign out this phone?'),
+        content: const Text('To use the app again, you join with the team code and an owner approves it.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sign out')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await repo.leaveThisPhone();
+    onSignedOut();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Settings')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: ListTile(
+            title: Text(repo.me?.name ?? ''),
+            subtitle: const Text('Manager'),
+            trailing: TextButton(onPressed: () => _signOut(context), child: const Text('Sign out')),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Center(
+          child: Text(appVersionLabel, style: const TextStyle(color: Palette.ink2)),
+        ),
+      ],
+    ),
+  );
+}
+
+// ---------------------------------------------------------------- Message
+
+/// "Message driver" for a manager: days, never amounts. Opens the SMS app; nothing is sent automatically.
+Future<void> showManagerMessage(BuildContext context, ManagerBike b) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  backgroundColor: Palette.surface,
+  shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+  builder: (_) => _ManagerMessageSheet(bike: b),
+);
+
+class _ManagerMessageSheet extends StatefulWidget {
+  const _ManagerMessageSheet({required this.bike});
+  final ManagerBike bike;
+
+  @override
+  State<_ManagerMessageSheet> createState() => _ManagerMessageSheetState();
+}
+
+class _ManagerMessageSheetState extends State<_ManagerMessageSheet> {
+  late String _lang = AppPrefs.messageLanguage ?? 'both';
+  late final _text = TextEditingController(text: managerMessage(widget.bike, kigaliToday(), language: _lang));
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final phone = widget.bike.phone.trim();
+    if (phone.isEmpty) {
+      messenger.showSnackBar(SnackBar(content: Text('${widget.bike.plate} has no phone number.')));
+      return;
+    }
+    final ok = await launchUrl(smsUri(phone, _text.text), mode: LaunchMode.externalApplication);
+    if (!ok) messenger.showSnackBar(const SnackBar(content: Text("Couldn't open the SMS app.")));
+    if (ok && mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Message ${widget.bike.driverName}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 12),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'both', label: Text('Both')),
+              ButtonSegment(value: 'kinyarwanda', label: Text('Kinyarwanda')),
+              ButtonSegment(value: 'english', label: Text('English')),
+            ],
+            selected: {_lang},
+            onSelectionChanged: (s) => setState(() {
+              _lang = s.first;
+              AppPrefs.messageLanguage = _lang;
+              _text.text = managerMessage(widget.bike, kigaliToday(), language: _lang);
+            }),
+          ),
+          const SizedBox(height: 12),
+          TextField(controller: _text, minLines: 4, maxLines: 10),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: _open,
+            icon: const Icon(Icons.sms_outlined),
+            label: const Text('Open in SMS app'),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Nothing is sent until you press send there.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: Palette.ink2),
+          ),
+        ],
+      ),
+    ),
+  );
+}

@@ -17,6 +17,8 @@ select private.set_team_code('test-team-code');
 insert into auth.users (id) values ('00000000-0000-0000-0000-0000000000d1');
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000d1","role":"authenticated"}';
 select is(public.join_team('test-team-code', 'Aline') ->> 'ok', 'true', 'Aline joins');
+-- Since 0.9.0 "I'm new" makes a manager; an owner promotes (here: straight in the database).
+select set_config('app.team_change', 'on', true); update public.members set role = 'member' where name = 'Aline'; select set_config('app.team_change', 'off', true);
 
 update public.settings set deadline_time = '18:30', missed_alert_offset = '-01:00';
 
