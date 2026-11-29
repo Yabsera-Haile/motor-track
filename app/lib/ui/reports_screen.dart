@@ -357,7 +357,8 @@ class _CollectionsView extends StatelessWidget {
           _Kpi('Collected', rwf(r.collected), sub: 'RWF, of ${rwf(r.expected)} expected'),
           _Kpi('Collection rate', rate == null ? '–' : '$rate%', bar: rate == null ? null : rate / 100),
           _Kpi('Days missed', '${r.missed}', sub: 'nothing paid by the Day missed time'),
-          _Kpi('Paid late', '${r.late}', sub: 'days cleared after their date'),
+          _Kpi('Paid late', '${r.late}', sub: 'after the deadline, before the Day missed time'),
+          _Kpi('Partly paid', '${r.partial}', sub: 'part of the day by the Day missed time'),
           _Kpi(
             'Owed now',
             rwf(r.owedNow),
@@ -585,7 +586,7 @@ class _Calendar extends StatelessWidget {
     (DayCell.ok, 'On time'),
     (DayCell.late, 'Paid late'),
     (DayCell.part, 'Partly paid'),
-    (DayCell.miss, 'Unpaid'),
+    (DayCell.miss, 'Missed'),
     (DayCell.due, 'Due, not yet paid'),
     (DayCell.rest, 'Rest day'),
     (DayCell.excused, 'Excused'),

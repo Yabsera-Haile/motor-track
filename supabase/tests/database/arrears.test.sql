@@ -53,10 +53,15 @@ select pg_temp.pay(n, 6000, '2026-11-17 18:00+02') from unnest(array[24, 28, 31]
 
 -- ------------------------------------------------------------ late starts at midnight
 set local app.now = '2026-11-17 23:59+02';
-select pg_temp.pay(23, 6000, '2026-11-17 23:59:59+02');
-select is(pg_temp.st(23, '2026-11-17'), 'on_time', 'paid at 23:59:59 on its own day: on time');
+-- Since 0.9.1 on time means by the 20:00 deadline (Settings), not by midnight.
+select pg_temp.pay(23, 6000, '2026-11-17 20:00:00+02');
+select is(pg_temp.st(23, '2026-11-17'), 'on_time', 'paid at exactly the 20:00:00 deadline: on time');
+update public.payments set paid_at = '2026-11-17 20:00:01+02' where vehicle_id = pg_temp.v(23);
+select is(pg_temp.st(23, '2026-11-17'), 'late', 'paid one second after the deadline: late');
+update public.payments set paid_at = '2026-11-17 23:59:59+02' where vehicle_id = pg_temp.v(23);
+select is(pg_temp.st(23, '2026-11-17'), 'late', 'paid at 23:59:59 on its own day: late');
 update public.payments set paid_at = '2026-11-18 00:00:00+02' where vehicle_id = pg_temp.v(23);
-select is(pg_temp.st(23, '2026-11-17'), 'late', 'paid at 00:00:00 the next day: late (late starts at midnight)');
+select is(pg_temp.st(23, '2026-11-17'), 'late', 'paid at midnight: still late (before Day missed at)');
 update public.payments set deleted_at = now() where vehicle_id = pg_temp.v(23);
 
 -- ------------------------------------------------- 03:00 on D (D-1 still in its grace window)
@@ -85,16 +90,24 @@ select is(array[pg_temp.paid(23, '2026-11-17'), pg_temp.paid(23, '2026-11-18')],
 select is(pg_temp.st(22, '2026-11-17'), 'open', 'at 13:59:59 an unpaid D-1 is still open');
 
 set local app.now = '2026-11-18 14:00:00+02';
-select is(pg_temp.st(22, '2026-11-17'), 'unpaid', 'at exactly 14:00:00 D-1 is arrears (unpaid)');
+select is(pg_temp.st(22, '2026-11-17'), 'missed', 'at exactly 14:00:00 D-1 is arrears (missed)');
 select pg_temp.pay(22, 6000, '2026-11-18 14:00:00+02');
 select is(array[pg_temp.paid(22, '2026-11-17'), pg_temp.paid(22, '2026-11-18')], array[0, 6000],
   'sent at exactly 14:00:00: no grace, so it pays D and D-1 stays in arrears');
 select is((select paid_by_cutoff from public.v_dues where vehicle_id = pg_temp.v(22) and due_date = '2026-11-17'),
   0, '... and D-1 counts as a missed day');
+-- Paid in full at exactly 14:00:00 ("Day missed at"): too late, missed, cleared then.
+update public.payments set for_date = '2026-11-17' where vehicle_id = pg_temp.v(22);
+select is(array[(select status from public.v_dues where vehicle_id = pg_temp.v(22) and due_date = '2026-11-17'),
+                (select arrears_cleared_at::text from public.v_dues where vehicle_id = pg_temp.v(22) and due_date = '2026-11-17')],
+  array['missed', '2026-11-18 12:00:00+00'], 'paid in full at exactly 14:00:00: missed, arrears cleared at 14:00');
+update public.payments set for_date = null where vehicle_id = pg_temp.v(22);
+select is((select status from public.v_dues where vehicle_id = pg_temp.v(23) and due_date = '2026-11-17'), 'late',
+  'paid in full at 13:59:59: late, not missed');
 select private.tick();
 select is((select count(*)::int from public.alerts where vehicle_id = pg_temp.v(22) and type = 'missed_day'), 1,
   'the Day missed alert can fire at exactly 14:00:00');
-select is(pg_temp.st(21, '2026-11-17'), 'partial', 'partial late: at 14:00 the missing 3k of D-1 is arrears');
+select is(pg_temp.st(21, '2026-11-17'), 'partial', 'partial late: at 14:00 the missing 3k of D-1 is arrears (partial, not missed)');
 select is((select paid_by_cutoff from public.v_dues where vehicle_id = pg_temp.v(21) and due_date = '2026-11-17'),
   3000, 'partial late: D-1 is not a missed day, 3k reached it before 14:00');
 

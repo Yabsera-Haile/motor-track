@@ -132,7 +132,7 @@ class VehicleToday {
 }
 
 /// Status of one due, as computed by v_dues.
-enum DueStatus { onTime, late, partialOpen, open, partial, unpaid, rest, excused }
+enum DueStatus { onTime, late, partialOpen, open, partial, missed, rest, excused }
 
 DueStatus dueStatusFromDb(String s) => switch (s) {
   'on_time' => DueStatus.onTime,
@@ -140,7 +140,7 @@ DueStatus dueStatusFromDb(String s) => switch (s) {
   'partial_open' => DueStatus.partialOpen,
   'open' => DueStatus.open,
   'partial' => DueStatus.partial,
-  'unpaid' => DueStatus.unpaid,
+  'missed' || 'unpaid' => DueStatus.missed, // 'unpaid' before 0.9.1
   'excused' => DueStatus.excused,
   _ => DueStatus.rest,
 };

@@ -189,12 +189,12 @@ class ReportDue {
   /// The day is over, it wasn't covered in time, and nothing reached it before
   /// its Day missed time. Days paid ahead by credit, or by money sent the next
   /// morning before that time, don't count.
-  bool get missed =>
-      !isRest &&
-      !isExcused &&
-      paidByCutoff == 0 &&
-      (status == DueStatus.late || status == DueStatus.partial || status == DueStatus.unpaid);
+  bool get missed => status == DueStatus.missed;
 
+  /// Partly paid by its Day missed time: counts against the on-time rate, not as missed.
+  bool get partial => status == DueStatus.partial;
+
+  /// Paid in full after the deadline, before the Day missed time.
   bool get paidLate => status == DueStatus.late;
 }
 
@@ -247,6 +247,7 @@ class VehicleTotals {
   int expected = 0;
   int missed = 0;
   int late = 0;
+  int partial = 0;
   int rest = 0;
 
   /// Excused days, counted apart: forgiven (not charged) and postponed (owed at the end of an ownership plan).
@@ -300,6 +301,7 @@ class CollectionsReport {
   int get expected => rows.fold(0, (t, r) => t + r.expected);
   int get missed => rows.fold(0, (t, r) => t + r.missed);
   int get late => rows.fold(0, (t, r) => t + r.late);
+  int get partial => rows.fold(0, (t, r) => t + r.partial);
   int get rest => rows.fold(0, (t, r) => t + r.rest);
   int get forgiven => rows.fold(0, (t, r) => t + r.forgiven);
   int get postponed => rows.fold(0, (t, r) => t + r.postponed);
@@ -359,6 +361,7 @@ class CollectionsReport {
         r.expected += d.amountDue;
       }
       if (d.missed) r.missed++;
+      if (d.partial) r.partial++;
       if (d.paidLate) r.late++;
     }
 

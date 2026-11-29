@@ -31,21 +31,21 @@ CardState card(ManagerBike b, {int hour = 15, int minute = 0}) => describeManage
 void main() {
   group('owed, in days (no amounts)', () {
     test('"Owes 1 day (Mon)" and more', () {
-      expect(owedText([day(16, DueStatus.unpaid)], today), 'Owes 1 day (Mon)');
-      expect(owedText([day(16, DueStatus.unpaid), day(17, DueStatus.unpaid)], today), 'Owes 2 days (Mon, Tue)');
+      expect(owedText([day(16, DueStatus.missed)], today), 'Owes 1 day (Mon)');
+      expect(owedText([day(16, DueStatus.missed), day(17, DueStatus.missed)], today), 'Owes 2 days (Mon, Tue)');
       expect(owedText(const [], today), isNull);
     });
 
     test('"Owes part of Mon", alone or with full days', () {
       expect(owedText([day(16, DueStatus.partial)], today), 'Owes part of Mon');
       expect(
-        owedText([day(16, DueStatus.unpaid), day(17, DueStatus.partialOpen)], today),
+        owedText([day(16, DueStatus.missed), day(17, DueStatus.partialOpen)], today),
         'Owes 1 day (Mon) and part of Tue',
       );
     });
 
     test('days more than a week back get a date', () {
-      expect(owedText([day(9, DueStatus.unpaid)], today), 'Owes 1 day (Mon 9 Nov)');
+      expect(owedText([day(9, DueStatus.missed)], today), 'Owes 1 day (Mon 9 Nov)');
     });
   });
 
@@ -58,7 +58,7 @@ void main() {
     });
 
     test('from 14:00 it is arrears: red', () {
-      final s = card(bike(owed: [day(17, DueStatus.unpaid)], today: day(18, DueStatus.open)), hour: 14);
+      final s = card(bike(owed: [day(17, DueStatus.missed)], today: day(18, DueStatus.open)), hour: 14);
       expect(s.note, 'Owes 1 day (Tue)');
       expect([s.tone, s.noteTone], [Tone.bad, Tone.bad]);
     });
@@ -78,7 +78,7 @@ void main() {
 
     test('nothing on the card is a number of francs', () {
       final s = card(
-        bike(owed: [day(16, DueStatus.partial), day(17, DueStatus.unpaid)], today: day(18, DueStatus.partial)),
+        bike(owed: [day(16, DueStatus.partial), day(17, DueStatus.missed)], today: day(18, DueStatus.partial)),
       );
       expect('${s.label} ${s.detail} ${s.note}', isNot(matches(RegExp(r'RWF|\d{3,}'))));
     });
@@ -87,7 +87,7 @@ void main() {
   group('the manager\'s message', () {
     test('day wording: "you haven\'t paid for Mon and Tue"', () {
       final m = managerMessage(
-        bike(owed: [day(16, DueStatus.unpaid), day(17, DueStatus.partial)]),
+        bike(owed: [day(16, DueStatus.missed), day(17, DueStatus.partial)]),
         today,
         language: 'english',
       );
@@ -99,7 +99,7 @@ void main() {
     });
 
     test('Kinyarwanda first, then English, with no amounts', () {
-      final m = managerMessage(bike(owed: [day(16, DueStatus.unpaid)]), today);
+      final m = managerMessage(bike(owed: [day(16, DueStatus.missed)]), today);
       expect(m.split('\n\n'), hasLength(2));
       expect(m, startsWith('Muraho Eric'));
       expect(m, contains('16/11'));

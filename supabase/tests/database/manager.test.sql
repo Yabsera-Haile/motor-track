@@ -124,7 +124,7 @@ select ok(public.manager_report('2026-11-16', '2026-11-18')::text !~ '(6000|3000
 select is((select array_agg(x ->> 'type' order by x ->> 'type') from jsonb_array_elements(public.manager_alerts()) x),
   array['missed_day', 'unpaid_deadline'], 'manager_alerts: only "not paid by 20:00" and Day missed');
 select is((select x ->> 'body' from jsonb_array_elements(public.manager_alerts()) x where x ->> 'type' = 'missed_day'),
-  'RD 202 B · Eric didn''t pay in full for Tue.', 'manager_alerts: in day wording');
+  'RD 202 B · Eric paid only part of Tue.', 'manager_alerts: in day wording (partly paid by its Day missed time)');
 select ok((select string_agg((x ->> 'title') || ' ' || (x ->> 'body'), ' | ') from jsonb_array_elements(public.manager_alerts()) x)
   !~ '(RWF|6000|3000|0 of)', 'manager_alerts: no amounts');
 select is((select x ->> 'body' from jsonb_array_elements(public.manager_alerts()) x where x ->> 'type' = 'unpaid_deadline'),

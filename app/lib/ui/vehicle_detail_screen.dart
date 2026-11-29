@@ -597,7 +597,7 @@ class _CalendarCard extends StatelessWidget {
                 _Legend(DayCell.ok, 'On time'),
                 _Legend(DayCell.late, 'Paid late'),
                 _Legend(DayCell.part, 'Partly paid'),
-                _Legend(DayCell.miss, 'Unpaid'),
+                _Legend(DayCell.miss, 'Missed'),
                 _Legend(DayCell.rest, 'Rest day'),
                 _Legend(DayCell.excused, 'Excused'),
                 _Legend(DayCell.due, 'Due today'),
@@ -608,7 +608,8 @@ class _CalendarCard extends StatelessWidget {
               children: [
                 _Stat('${count((s) => s == DueStatus.onTime)}', 'on time', Palette.ink),
                 _Stat('${count((s) => s == DueStatus.late)}', 'paid late', Palette.warn),
-                _Stat('${count((s) => s == DueStatus.unpaid || s == DueStatus.partial)}', 'unpaid', Palette.bad),
+                _Stat('${count((s) => s == DueStatus.missed)}', 'missed', Palette.bad),
+                _Stat('${count((s) => s == DueStatus.partial)}', 'partial', Palette.warn),
                 _Stat('${count((s) => s == DueStatus.rest)}', 'rest days', Palette.ink),
               ],
             ),

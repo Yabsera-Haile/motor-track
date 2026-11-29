@@ -80,7 +80,7 @@ reset role;
 select pg_temp.as_member('00000000-0000-0000-0000-0000000000c1');
 
 -- ------------------------------------------- excusing a day already in arrears
-select is((pg_temp.due(2, '2026-11-17')).status, 'unpaid', 'bike 2: D-1 is arrears at 14:05');
+select is((pg_temp.due(2, '2026-11-17')).status, 'missed', 'bike 2: D-1 is arrears (missed) at 14:05');
 select is((select count(*)::int from public.alerts where vehicle_id = pg_temp.v(2) and type = 'missed_day' and resolved_at is null), 1,
   'bike 2: with a Day missed alert');
 select is(pg_temp.excuse(2, '2026-11-17', '2026-11-17', 'bike_repair', 'forgiven', 'Chain broke') ->> 'excused', '1',
@@ -104,7 +104,7 @@ select is((pg_temp.today(3)).credit, 0, '... none of it is lost or left as credi
 -- ------------------------------------------------------------------ undo
 select is(public.undo_excuse((pg_temp.due(2, '2026-11-17')).excuse_id) ->> 'status', 'ok', 'the owner undoes bike 2''s excuse');
 select is(array[(pg_temp.due(2, '2026-11-17')).status, (pg_temp.due(2, '2026-11-17')).amount_due::text],
-  array['unpaid', '6000'], 'D-1 owes 6,000 again and is arrears');
+  array['missed', '6000'], 'D-1 owes 6,000 again and is arrears');
 select is((pg_temp.today(2)).overdue, 6000, 'the arrears are back');
 select is((select count(*)::int from public.alerts where vehicle_id = pg_temp.v(2) and type = 'missed_day' and resolved_at is null), 1,
   'and so is the Day missed alert');
