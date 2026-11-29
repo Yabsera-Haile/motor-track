@@ -12,7 +12,7 @@ select is(
   10, 'all ten helpers have a pinned search path');
 
 -- Same answers as before, even when the caller's search path is something else.
-set local search_path = pg_temp, public;
+set local search_path = public, extensions;   -- not the private schema, and pgTAP stays reachable
 set local app.now = '2026-11-18 23:30+02';
 select is(private.now(), '2026-11-18 23:30+02'::timestamptz, 'now() follows app.now');
 select is(private.tz(), 'Africa/Kigali', 'tz()');
