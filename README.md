@@ -512,11 +512,38 @@ That runs `flutter build web -t lib/main_web.dart --no-web-resources-cdn --pwa-s
 
 To try it on your computer: `cd app && flutter run -d chrome -t lib/main_web.dart --web-port 3000 --dart-define-from-file=env/local.json`. The local backend has no Google sign-in, so it stops at **Sign in**; the screens behind it are covered by `app/test/web_test.dart`.
 
-Set up once for the live site (by hand):
+### Hosting and deploying the website
 
-1. Google Cloud console: an **OAuth client ID** of type **Web application**, with the authorized redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`.
-2. Supabase dashboard → **Authentication → Sign In / Providers → Google**: turn it on with that client ID and secret.
-3. Supabase dashboard → **Authentication → URL Configuration → Redirect URLs**: add the site's address exactly, e.g. `https://<site>.netlify.app/`.
+The site is on **Netlify**, at its `netlify.app` address. The repository is **not linked inside Netlify**: the only way in is the GitHub Actions job [deploy-web.yml](.github/workflows/deploy-web.yml). It runs only for `main`, only after **App tests** passed for that commit, and only once an owner approves it in the GitHub **production** environment. It builds with the pinned Flutter version (`tools/build_web.sh`, checks included) and runs `netlify deploy --prod`. Every action in every workflow is pinned to a commit SHA.
+
+The headers come from [app/web/_headers](app/web/_headers):
+- a strict **Content-Security-Policy**: everything from the site itself, plus our Supabase address only. No inline scripts and no eval; `'wasm-unsafe-eval'` is there for CanvasKit;
+- **HSTS**, **nosniff**, **Referrer-Policy: no-referrer**, a **Permissions-Policy** that turns off camera, microphone, location and the like, **COOP**, **X-Frame-Options: DENY** and **X-Robots-Tag: noindex**;
+- **no-cache** on `index.html` and `flutter_bootstrap.js`, so a new deploy shows at once.
+
+`tools/build_web.sh` writes the Supabase address into the CSP. To try a build with those headers on your computer: `python tools/serve_web.py`, then open http://127.0.0.1:8090/ (it leaves out HSTS and upgrade-insecure-requests over plain http). After a deploy, `tools/check_live_site.sh https://<site>.netlify.app <project-ref>.supabase.co` checks the live headers.
+
+Set up once (by hand):
+
+1. **Netlify site.** Sign in at app.netlify.com with Google. **Add new project → Deploy manually** and drop a folder holding any `index.html` (this makes the site without linking a repository). Then:
+   - Rename it under **Project configuration → General → Project details** (the name becomes `https://<name>.netlify.app`).
+   - Under **Build & deploy → Continuous deployment**, choose **Stop builds**, and set branch deploys and Deploy Previews to **None** where shown.
+2. **Netlify token and site ID.**
+   - **User settings → Applications → Personal access tokens → New access token**, with an expiry date. It can do anything on the Netlify account, so it goes only into the GitHub environment below.
+   - The site ID is under **Project configuration → General → Project details → Project ID**.
+3. **GitHub environment.** Repository **Settings → Environments → New environment** `production`:
+   - **Required reviewers**: you.
+   - **Deployment branches and tags**: selected branches, `main` only.
+   - Environment **secrets**: `NETLIFY_AUTH_TOKEN`, `NETLIFY_SITE_ID`.
+   - Environment **variables**: `SUPABASE_URL` (`https://<project-ref>.supabase.co`), `SUPABASE_PUBLISHABLE_KEY` (the publishable key, as in `app/env/prod.json`) and `SITE_URL` (`https://<name>.netlify.app/`).
+4. **Google OAuth client.** In console.cloud.google.com (the Firebase project will do):
+   - **Google Auth Platform → Branding**: app name Motor Track, a support email, and `supabase.co` under authorized domains.
+   - **Audience**: External, **Publish app**. It only asks for the email address and name, which needs no review.
+   - **Clients → Create client → Web application**, with the authorized redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`. Copy the client ID and secret.
+5. **Supabase.**
+   - **Authentication → Sign In / Providers → Google**: on, with that client ID and secret.
+   - **Authentication → URL Configuration**: **Site URL** `https://<name>.netlify.app`, and add `https://<name>.netlify.app/` to **Redirect URLs**, exactly.
+6. **First deploy.** Push to `main` (or run **Deploy website** by hand from the Actions tab). Approve it under **Review deployments**, then run `tools/check_live_site.sh`.
 
 ## The live backend
 
