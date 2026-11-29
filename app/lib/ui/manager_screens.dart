@@ -1,6 +1,13 @@
-// The app for a manager: bikes, statuses, day colours and percentages; Call
-// and Message drivers. No amount is ever loaded, so none can be shown.
+// The screens a manager sees, on the phone and on the website: Home, a
+// driver's page with the calendar, Reports and Alerts; Call and Message
+// drivers. No amount is ever loaded, so none can be shown.
+//
+// Shared with the website (lib/main_web.dart), so this file must never import
+// lib/reader, lib/push or data/repo.dart (test/web_imports_test.dart checks it).
+// The phone's shell and Settings are in manager_shell.dart.
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/card_state.dart';
@@ -8,89 +15,19 @@ import '../data/history.dart' show calendarDays;
 import '../data/manager.dart';
 import '../data/messages.dart' show smsUri;
 import '../data/models.dart' show DueStatus;
-import '../data/repo.dart';
+import '../data/manager_repo.dart';
+import '../data/phone.dart';
 import '../format.dart';
 import '../prefs.dart';
-import '../push/push_service.dart';
 import '../theme.dart';
-import '../version.dart';
 import 'call_driver.dart';
 import 'vehicle_card.dart' show DayStrip, StatusPill, toneText;
-
-/// Bottom navigation for a manager: Home, Reports, Settings (sign out and version only). No Deposits.
-class ManagerShell extends StatefulWidget {
-  const ManagerShell({super.key, required this.repo, required this.onSignedOut});
-  final Repo repo;
-  final VoidCallback onSignedOut;
-
-  @override
-  State<ManagerShell> createState() => _ManagerShellState();
-}
-
-class _ManagerShellState extends State<ManagerShell> with WidgetsBindingObserver {
-  int _tab = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    widget.repo.registerPush();
-    // A tapped notification (managers only get "not paid" and Day missed): open the alerts.
-    PushService.onOpened(_openFromNotification);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _openFromNotification());
-  }
-
-  Future<void> _openFromNotification() async {
-    final action = await PushService.takeOpenAction();
-    if (action == null || !mounted) return;
-    final nav = Navigator.of(context)..popUntil((r) => r.isFirst);
-    setState(() => _tab = 0);
-    if (action.open == 'home') return;
-    await nav.push(MaterialPageRoute<void>(builder: (_) => ManagerAlertsScreen(repo: widget.repo)));
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) widget.repo.load();
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: IndexedStack(
-      index: _tab,
-      children: [
-        ManagerHomeScreen(repo: widget.repo),
-        ManagerReportsScreen(repo: widget.repo, visible: _tab == 1),
-        ManagerSettingsScreen(repo: widget.repo, onSignedOut: widget.onSignedOut),
-      ],
-    ),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: _tab,
-      onDestinationSelected: (i) => setState(() => _tab = i),
-      destinations: const [
-        NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-        NavigationDestination(
-          icon: Icon(Icons.bar_chart_outlined),
-          selectedIcon: Icon(Icons.bar_chart),
-          label: 'Reports',
-        ),
-        NavigationDestination(icon: Icon(Icons.tune_outlined), selectedIcon: Icon(Icons.tune), label: 'Settings'),
-      ],
-    ),
-  );
-}
 
 // ------------------------------------------------------------------- Home
 
 class ManagerHomeScreen extends StatefulWidget {
   const ManagerHomeScreen({super.key, required this.repo});
-  final Repo repo;
+  final ManagerRepo repo;
 
   @override
   State<ManagerHomeScreen> createState() => _ManagerHomeScreenState();
@@ -107,7 +44,7 @@ class _ManagerHomeScreenState extends State<ManagerHomeScreen> {
       final today = kigaliToday();
       final now = kigaliNow();
       final states = {
-        for (final b in repo.managerBikes)
+        for (final b in repo.bikes)
           b.id: describeManagerCard(
             b,
             deadline: repo.settings.deadline,
@@ -116,13 +53,14 @@ class _ManagerHomeScreenState extends State<ManagerHomeScreen> {
             grace: repo.settings.grace,
           ),
       };
-      final shown = repo.managerBikes
+      final shown = repo.bikes
           .where((b) => !_notPaidOnly || isNotPaidYet(b.asVehicle, states[b.id]!.kind) || b.owed.isNotEmpty)
           .toList();
       return Scaffold(
         appBar: AppBar(
           title: Text(headerDate(today)),
           actions: [
+            if (managerOnWeb) IconButton(tooltip: 'Refresh', onPressed: repo.load, icon: const Icon(Icons.refresh)),
             IconButton(
               tooltip: 'Alerts',
               onPressed: () =>
@@ -178,7 +116,7 @@ class _ManagerHomeScreenState extends State<ManagerHomeScreen> {
                         builder: (_) => ManagerBikeScreen(repo: repo, bikeId: b.id),
                       ),
                     ),
-                    onCall: () => callDriver(context, b.asVehicle),
+                    onCall: () => contactDriver(context, b),
                     onMessage: () => showManagerMessage(context, b),
                   ),
                 ),
@@ -277,7 +215,7 @@ class ManagerBikeCard extends StatelessWidget {
 
 class ManagerBikeScreen extends StatefulWidget {
   const ManagerBikeScreen({super.key, required this.repo, required this.bikeId});
-  final Repo repo;
+  final ManagerRepo repo;
   final String bikeId;
 
   @override
@@ -298,21 +236,18 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
       : managerRange(
           _period!,
           kigaliToday(),
-          firstDay: widget.repo.managerBike(widget.bikeId)?.startDate ?? kigaliToday(),
+          firstDay: widget.repo.bike(widget.bikeId)?.startDate ?? kigaliToday(),
           custom: _custom,
         );
 
   Future<(Map<DateTime, ManagerDay>, List<DateTime>)> _load() async {
     final (from, to) = _calendarRange;
-    return (
-      await widget.repo.managerCalendar(widget.bikeId, from, to),
-      await widget.repo.managerPaymentTimes(widget.bikeId),
-    );
+    return (await widget.repo.calendar(widget.bikeId, from, to), await widget.repo.paymentTimes(widget.bikeId));
   }
 
   Future<void> _pickPeriod(ManagerPeriod? p) async {
     if (p == ManagerPeriod.custom) {
-      final start = widget.repo.managerBike(widget.bikeId)?.startDate ?? kigaliToday();
+      final start = widget.repo.bike(widget.bikeId)?.startDate ?? kigaliToday();
       final r = await showDateRangePicker(context: context, firstDate: start, lastDate: kigaliToday());
       if (r == null) return;
       _custom = (dateOnly(r.start), dateOnly(r.end));
@@ -327,7 +262,7 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
   @override
   Widget build(BuildContext context) {
     final repo = widget.repo;
-    final b = repo.managerBike(widget.bikeId);
+    final b = repo.bike(widget.bikeId);
     if (b == null) {
       return Scaffold(
         appBar: AppBar(),
@@ -382,7 +317,7 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        CallButton(onPressed: () => callDriver(context, b.asVehicle)),
+                        CallButton(onPressed: () => contactDriver(context, b)),
                       ],
                     ),
                   ],
@@ -602,7 +537,7 @@ class _DaySquare extends StatelessWidget {
 
 class ManagerReportsScreen extends StatefulWidget {
   const ManagerReportsScreen({super.key, required this.repo, required this.visible});
-  final Repo repo;
+  final ManagerRepo repo;
   final bool visible;
 
   @override
@@ -615,11 +550,11 @@ class _ManagerReportsScreenState extends State<ManagerReportsScreen> {
   Future<List<ManagerReportRow>>? _rows;
 
   (DateTime, DateTime) get _range =>
-      managerRange(_period, kigaliToday(), firstDay: firstBikeStart(widget.repo.managerBikes), custom: _custom);
+      managerRange(_period, kigaliToday(), firstDay: firstBikeStart(widget.repo.bikes), custom: _custom);
 
   Future<List<ManagerReportRow>> _load() {
     final (from, to) = _range;
-    return widget.repo.managerReport(from, to);
+    return widget.repo.report(from, to);
   }
 
   Future<void> _pick(ManagerPeriod p) async {
@@ -627,7 +562,7 @@ class _ManagerReportsScreenState extends State<ManagerReportsScreen> {
       final today = kigaliToday();
       final r = await showDateRangePicker(
         context: context,
-        firstDate: firstBikeStart(widget.repo.managerBikes),
+        firstDate: firstBikeStart(widget.repo.bikes),
         lastDate: today,
         initialDateRange: DateTimeRange(start: _range.$1, end: _range.$2),
       );
@@ -792,7 +727,7 @@ class _Pct extends StatelessWidget {
 
 class ManagerAlertsScreen extends StatefulWidget {
   const ManagerAlertsScreen({super.key, required this.repo});
-  final Repo repo;
+  final ManagerRepo repo;
 
   @override
   State<ManagerAlertsScreen> createState() => _ManagerAlertsScreenState();
@@ -809,7 +744,7 @@ class _ManagerAlertsScreenState extends State<ManagerAlertsScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.repo,
     builder: (context, _) {
-      final alerts = widget.repo.managerAlerts;
+      final alerts = widget.repo.alerts;
       return Scaffold(
         appBar: AppBar(title: const Text('Alerts')),
         body: RefreshIndicator(
@@ -836,7 +771,7 @@ class _ManagerAlertsScreenState extends State<ManagerAlertsScreen> {
                       '${a.resolvedAt == null ? '' : ' · resolved'}',
                     ),
                     isThreeLine: true,
-                    onTap: a.vehicleId == null || widget.repo.managerBike(a.vehicleId) == null
+                    onTap: a.vehicleId == null || widget.repo.bike(a.vehicleId) == null
                         ? null
                         : () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
@@ -850,52 +785,6 @@ class _ManagerAlertsScreenState extends State<ManagerAlertsScreen> {
         ),
       );
     },
-  );
-}
-
-// --------------------------------------------------------------- Settings
-
-class ManagerSettingsScreen extends StatelessWidget {
-  const ManagerSettingsScreen({super.key, required this.repo, required this.onSignedOut});
-  final Repo repo;
-  final VoidCallback onSignedOut;
-
-  Future<void> _signOut(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Sign out this phone?'),
-        content: const Text('To use the app again, you join with the team code and an owner approves it.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sign out')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    await repo.leaveThisPhone();
-    onSignedOut();
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Settings')),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          child: ListTile(
-            title: Text(repo.me?.name ?? ''),
-            subtitle: const Text('Manager'),
-            trailing: TextButton(onPressed: () => _signOut(context), child: const Text('Sign out')),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Center(
-          child: Text(appVersionLabel, style: const TextStyle(color: Palette.ink2)),
-        ),
-      ],
-    ),
   );
 }
 
@@ -972,6 +861,30 @@ class _ManagerMessageSheetState extends State<_ManagerMessageSheet> {
             icon: const Icon(Icons.sms_outlined),
             label: const Text('Open in SMS app'),
           ),
+          if (managerOnWeb) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _copy(context, _text.text, 'Message copied.'),
+                    icon: const Icon(Icons.copy, size: 18),
+                    label: const Text('Copy message'),
+                  ),
+                ),
+                if (normalizePhone(widget.bike.phone) case final n?) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _copy(context, n, 'Number copied.'),
+                      icon: const Icon(Icons.copy, size: 18),
+                      label: Text(displayPhone(n)),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
           const SizedBox(height: 6),
           const Text(
             'Nothing is sent until you press send there.',
@@ -982,4 +895,62 @@ class _ManagerMessageSheetState extends State<_ManagerMessageSheet> {
       ),
     ),
   );
+}
+
+// ------------------------------------------------------------ Call, on the web
+
+/// On the website: Call shows the number with a Copy button (a computer has
+/// no phone app), plus a tel: link for phone browsers. Tests switch it on.
+bool managerOnWeb = kIsWeb;
+
+/// "Call": the phone's dialer in the app; the number, tel: link and Copy on the website.
+Future<void> contactDriver(BuildContext context, ManagerBike b) async {
+  if (!managerOnWeb) return callDriver(context, b.asVehicle);
+  final number = normalizePhone(b.phone);
+  if (number == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          b.phone.trim().isEmpty
+              ? '${b.plate} has no phone number.'
+              : '${b.plate}\'s phone number (${b.phone.trim()}) isn\'t complete.',
+        ),
+      ),
+    );
+    return;
+  }
+  await showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text('Call ${b.driverName}'),
+      content: SelectableText(
+        displayPhone(number),
+        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, fontFeatures: tabular),
+      ),
+      actions: [
+        TextButton.icon(
+          onPressed: () => _copy(context, number, 'Number copied.'),
+          icon: const Icon(Icons.copy, size: 18),
+          label: const Text('Copy'),
+        ),
+        FilledButton.icon(
+          onPressed: () async {
+            final ok = await launchUrl(Uri(scheme: 'tel', path: number));
+            if (!ok && context.mounted) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(const SnackBar(content: Text('No phone app here. Copy the number instead.')));
+            }
+          },
+          icon: const Icon(Icons.call_outlined, size: 18),
+          label: const Text('Call'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> _copy(BuildContext context, String text, String done) async {
+  await Clipboard.setData(ClipboardData(text: text));
+  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
 }

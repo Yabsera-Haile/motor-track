@@ -1,12 +1,11 @@
 {
-    "name": "motor_track",
-    "short_name": "motor_track",
+    "name": "Motor Track",
+    "short_name": "Motor Track",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "Motorbike rent tracker",
-    "orientation": "portrait-primary",
+    "background_color": "#F4F5F7",
+    "theme_color": "#F4F5F7",
+    "description": "Motor Track for managers",
     "prefer_related_applications": false,
     "icons": [
         {

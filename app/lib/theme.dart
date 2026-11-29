@@ -33,9 +33,12 @@ abstract final class Palette {
 
 const tabular = [FontFeature.tabularFigures()];
 
-ThemeData buildTheme() {
+/// [fontFamily]: the website passes the bundled Roboto (the phone's own font)
+/// so a browser never fetches a font from anywhere else.
+ThemeData buildTheme({String? fontFamily}) {
   final base = ThemeData(
     useMaterial3: true,
+    fontFamily: fontFamily,
     colorScheme: ColorScheme.fromSeed(
       seedColor: Palette.ink,
       primary: Palette.ink,
