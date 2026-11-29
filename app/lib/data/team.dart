@@ -60,6 +60,8 @@ String teamLogText(TeamLogEntry e, String Function(String? id) name) {
     'remove_rejected' => 'Turned down: removing $who$by',
     'removed' => '$who was removed from the team$by',
     'signed_out' => 'A phone of $who was signed out$by',
+    'reader_paused' => "$who's phone stopped reading MoMo payments (made a manager)",
+    'reader_allowed' => "$who's phone may read MoMo payments again$by",
     'web_account_created' => '$who got a website account (${e.detail ?? ''})$by',
     'web_account_disabled' => "$who's website account was switched off$by",
     'web_signed_out' => '$who was signed out of the website$by',

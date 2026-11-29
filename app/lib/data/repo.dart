@@ -202,6 +202,9 @@ class Repo extends ChangeNotifier {
       _teamCall('set_member_role', {'p_member_id': memberId, 'p_role': role});
   Future<String> removeMember(String memberId) => _teamCall('remove_member', {'p_member_id': memberId});
   Future<String> signOutDevice(String deviceId) => _teamCall('sign_out_device', {'p_device_id': deviceId});
+
+  /// Lets a paused Reader (its person was made a manager) upload again.
+  Future<String> allowReader(String deviceId) => _teamCall('allow_reader', {'p_device_id': deviceId});
   Future<String> decideRequest(String requestId, {required bool approve, bool signOutOld = false}) =>
       _teamCall('decide_team_request', {'p_request_id': requestId, 'p_approve': approve, 'p_sign_out_old': signOutOld});
 
@@ -937,6 +940,8 @@ class TeamPhone {
     required this.thisPhone,
     required this.createdAt,
     this.lastSeen,
+    this.readerPaused = false,
+    this.readerAllowed = false,
   });
   final String id;
   final String memberId;
@@ -945,11 +950,19 @@ class TeamPhone {
   final DateTime createdAt;
   final DateTime? lastSeen;
 
+  /// Its person was made a manager, so its Reader stopped; payments wait on the phone.
+  final bool readerPaused;
+
+  /// An owner let its Reader run although its person is a manager.
+  final bool readerAllowed;
+
   factory TeamPhone.fromJson(Map<String, dynamic> j) => TeamPhone(
     id: j['id'] as String,
     memberId: j['member_id'] as String,
     isReader: j['is_reader'] as bool? ?? false,
     thisPhone: j['this_phone'] as bool? ?? false,
+    readerPaused: j['reader_paused_at'] != null,
+    readerAllowed: j['reader_allowed_at'] != null,
     createdAt: DateTime.parse(j['created_at'] as String),
     lastSeen: [
       j['last_checked_at'],

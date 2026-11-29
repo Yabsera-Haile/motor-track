@@ -39,6 +39,19 @@ class _TeamScreenState extends State<TeamScreen> {
     _reload();
   }
 
+  Future<void> _allowReader(TeamPhone p) async {
+    final name = widget.repo.memberName(p.memberId);
+    if (await _confirm(
+      "Allow $name's phone to read MoMo payments?",
+      "$name is a manager. Managers never see amounts in the app, but this phone receives the team's "
+          'MoMo money and would upload every payment. Only allow it if that is meant to be. '
+          'Payments waiting on the phone go up next.',
+      'Allow',
+    )) {
+      await _do(() => widget.repo.allowReader(p.id));
+    }
+  }
+
   Future<void> _approveJoin(TeamRequest r) async {
     if (await _confirm(
       'Let ${r.newName} join the team?',
@@ -227,15 +240,20 @@ class _TeamScreenState extends State<TeamScreen> {
                   Card(
                     child: Column(
                       children: [
-                        for (final p in phones)
+                        for (final p in phones) ...[
                           ListTile(
                             title: Text(
                               '${repo.memberName(p.memberId)}${p.thisPhone ? ' · this phone' : ''}${p.isReader ? ' · Reader' : ''}',
                             ),
                             subtitle: Text(
-                              p.lastSeen == null
-                                  ? 'Joined ${shortDate(toKigali(p.createdAt))}'
-                                  : 'Last seen ${shortDate(toKigali(p.lastSeen!))} ${kigaliTime(p.lastSeen!)}',
+                              [
+                                p.lastSeen == null
+                                    ? 'Joined ${shortDate(toKigali(p.createdAt))}'
+                                    : 'Last seen ${shortDate(toKigali(p.lastSeen!))} ${kigaliTime(p.lastSeen!)}',
+                                if (p.isReader && p.readerPaused) 'Reader paused: payments wait on the phone',
+                                if (p.isReader && p.readerAllowed && !p.readerPaused) 'Reader allowed by an owner',
+                              ].join('\n'),
+                              style: p.isReader && p.readerPaused ? const TextStyle(color: Palette.warn) : null,
                             ),
                             trailing: TextButton(
                               onPressed: () async {
@@ -251,6 +269,18 @@ class _TeamScreenState extends State<TeamScreen> {
                               child: const Text('Sign out'),
                             ),
                           ),
+                          if (p.isReader && p.readerPaused)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: FilledButton.tonal(
+                                  onPressed: () => _allowReader(p),
+                                  child: const Text("Allow this phone's Reader"),
+                                ),
+                              ),
+                            ),
+                        ],
                       ],
                     ),
                   ),

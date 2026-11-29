@@ -63,6 +63,10 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val sync = api.sync(readerKey, store.unreadable)
             if (!sync.ok) {
                 if (sync.error == "bad_key") turnOff(context, store, "This phone's Reader was turned off. Set it up again in Settings.")
+                // Its person was made a manager: payments wait here until an owner allows this Reader.
+                if (sync.error == "reader_paused") {
+                    store.lastError = "Paused: an owner has to allow this phone's Reader (Settings → Manage team). Payments wait on this phone."
+                }
                 return Result.success()
             }
             store.usernames = sync.usernames.map(ReaderParser::normName).toSet()

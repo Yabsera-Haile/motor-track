@@ -242,6 +242,33 @@ void main() {
       );
     });
 
+    test('a Reader paused when its person was made a manager', () {
+      final p = TeamPhone.fromJson({
+        'id': 'd1',
+        'member_id': 'bob',
+        'is_reader': true,
+        'created_at': '2026-11-18T08:00:00Z',
+        'reader_paused_at': '2026-11-18T09:00:00Z',
+      });
+      expect(p.readerPaused, isTrue);
+      expect(p.readerAllowed, isFalse);
+      expect(
+        TeamPhone.fromJson({'id': 'd2', 'member_id': 'bob', 'created_at': '2026-11-18T08:00:00Z'}).readerPaused,
+        isFalse,
+      );
+      expect(
+        teamLogText(TeamLogEntry(at: DateTime.utc(2026, 11, 18, 8), action: 'reader_paused', memberId: 'bob'), name),
+        "Wed 18 Nov 10:00 · Bob's phone stopped reading MoMo payments (made a manager)",
+      );
+      expect(
+        teamLogText(
+          TeamLogEntry(at: DateTime.utc(2026, 11, 18, 8), action: 'reader_allowed', actor: 'aline', memberId: 'bob'),
+          name,
+        ),
+        "Wed 18 Nov 10:00 · Bob's phone may read MoMo payments again (by Aline)",
+      );
+    });
+
     test('a manager is read from the member row', () {
       expect(Member.fromRow({'id': 'g', 'name': 'Grace', 'role': 'manager'}).role, 'manager');
       expect(Member.fromRow({'id': 'g', 'name': 'Grace', 'removed_at': '2026-11-18T10:00:00Z'}).removed, isTrue);
