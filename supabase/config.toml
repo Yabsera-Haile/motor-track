@@ -438,3 +438,7 @@ verify_jwt = false
 [functions.disable-account]
 enabled = true
 verify_jwt = false
+
+[functions.enable-account]
+enabled = true
+verify_jwt = false

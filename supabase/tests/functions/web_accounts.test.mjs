@@ -231,3 +231,73 @@ describe("disable-account", () => {
     assert.equal(again.ok, false, "banned: can't sign in again");
   });
 });
+
+describe("every owner function refuses a missing or bad token (401)", () => {
+  const tampered = () => {
+    const [h, p, sig] = owner.token.split(".");
+    return `${h}.${p}.${sig.slice(0, -4)}${sig.slice(-4) === "AAAA" ? "BBBB" : "AAAA"}`;
+  };
+  const forged = () => {
+    // A well-formed token claiming to be the owner, signed by nobody.
+    const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    return `${enc({ alg: "HS256", typ: "JWT" })}.${enc({ sub: owner.id, role: "authenticated", exp: 9999999999 })}.${enc("x")}`;
+  };
+  for (const name of ["create-account", "disable-account", "enable-account"]) {
+    const body = name === "create-account" ? { email: `bad-${run}@example.test`, name: "Bad", role: "manager" } : { user_id: randomUUID() };
+    test(`${name}: no token`, async () => {
+      const r = await fn(name, body);
+      assert.equal(r.status, 401, r.text);
+      assert.equal(r.json.status, "not_signed_in");
+    });
+    test(`${name}: a bad token (garbage, tampered signature, forged, the publishable key)`, async () => {
+      for (const token of ["not-a-token", tampered(), forged(), PUB]) {
+        const r = await fn(name, body, token);
+        assert.equal(r.status, 401, `${token.slice(0, 12)}…: ${r.text}`);
+        assert.equal(r.json.status, "not_signed_in");
+      }
+    });
+  }
+});
+
+describe("the hook can't be called through the API", () => {
+  const event = { user: { is_anonymous: true } };
+  test("not with the publishable key, a phone's session or the secret key", async () => {
+    for (const [who, token, key] of [["publishable key", undefined, PUB], ["owner's phone", owner.token, PUB], ["secret key", undefined, SECRET]]) {
+      const r = await call("/rest/v1/rpc/hook_before_user_created", { body: { event }, token, key });
+      assert.ok(r.status === 401 || r.status === 403 || r.status === 404, `${who}: ${r.status} ${r.text}`);
+    }
+  });
+});
+
+describe("turn back on, and add a switched-off address again", () => {
+  test("refuses a member and a phone's id", async () => {
+    assert.equal((await fn("enable-account", { user_id: managerUserId }, member.token)).status, 403);
+    assert.equal((await fn("enable-account", { user_id: member.id }, owner.token)).status, 404);
+  });
+  test("an owner turns it back on: she can sign in again", async () => {
+    const r = await fn("enable-account", { user_id: managerUserId }, owner.token);
+    assert.equal(r.status, 200, r.text);
+    const s = await webSignIn(managerEmail);
+    assert.ok(s.ok, s.text);
+    assert.equal((await rpc("manager_bikes", s.token)).json.length, vehicleCount);
+  });
+  test("an address that is on still can't be added again", async () => {
+    const r = await fn("create-account", { email: managerEmail, name: `E2E Again ${run}`, role: "manager" }, owner.token);
+    assert.equal(r.status, 409);
+  });
+  test("switched off, the same address can be added again (for another person)", async () => {
+    assert.equal((await fn("disable-account", { user_id: managerUserId }, owner.token)).status, 200);
+    assert.equal((await webSignIn(managerEmail)).ok, false, "(switched off: no sign-in)");
+    const r = await fn("create-account", { email: managerEmail.toUpperCase(), name: `E2E Again ${run}`, role: "manager" }, owner.token);
+    assert.equal(r.status, 201, r.text);
+    assert.equal(r.json.readded, true);
+    assert.equal(r.json.user_id, managerUserId, "the same account, no new user");
+    created.members.push(r.json.member_id);
+    const s = await webSignIn(managerEmail);
+    assert.ok(s.ok, s.text);
+    const me = (await select("members", s.token)).json;
+    assert.equal(me.length, 1);
+    assert.equal(me[0].name, `E2E Again ${run}`, "linked to the person the owner picked");
+    assert.equal((await rpc("manager_bikes", s.token)).json.length, vehicleCount);
+  });
+});

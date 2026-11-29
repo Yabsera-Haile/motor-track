@@ -98,7 +98,7 @@ select is(public.web_account_check(pg_temp.phone(3), 'web1@example.test', null, 
 select is(public.web_account_check(pg_temp.phone(9), 'web1@example.test', null, 'Webby', 'manager') ->> 'status',
   'not_owner', 'a phone on no team can''t create accounts');
 select is(public.web_account_check(pg_temp.phone(1), '  Web1@Example.TEST ', null, 'Webby', 'manager'),
-  '{"status":"ok","email":"web1@example.test"}'::jsonb, 'an owner can; the address is trimmed and lower-cased');
+  '{"status":"ok","email":"web1@example.test","user_id":null}'::jsonb, 'an owner can; the address is trimmed and lower-cased');
 
 select is(public.web_account_check(pg_temp.phone(1), e, null, 'Webby', 'manager') ->> 'status', 'invalid_email',
   'refused: ' || coalesce(e, 'null'))
@@ -261,11 +261,20 @@ select is(public.sign_out_device(pg_temp.web(1)) ->> 'status', 'not_found', 'sig
 select pg_temp.nobody();
 
 -- --------------------------------------------- nobody edits their own devices row
-select pg_temp.as_phone(2);
-set local role authenticated;
-update public.devices set member_id = (select id from public.members where name = 'Aline') where id = auth.uid();
-update public.devices set kind = 'phone', disabled_at = null where id = pg_temp.web(1);
-reset role;
+create function pg_temp.try_as(u uuid, sql text) returns text language plpgsql as $$
+begin
+  perform pg_temp.as_user(u);
+  set local role authenticated;
+  execute sql;
+  reset role;
+  return 'ok';
+exception when others then
+  return sqlstate;
+end $$;
+select is(pg_temp.try_as(pg_temp.phone(2), format($q$update public.devices set member_id = %L where id = auth.uid()$q$,
+  pg_temp.mid('Aline'))), '42501', 'updating your own devices row is refused');
+select is(pg_temp.try_as(pg_temp.phone(2), format($q$update public.devices set kind = 'phone', disabled_at = null where id = %L$q$,
+  pg_temp.web(1))), '42501', 'so is switching a website account back on by hand');
 select pg_temp.nobody();
 select is((select member_id from public.devices where id = pg_temp.phone(2)), pg_temp.mid('Kevin'),
   'a phone can''t point itself at another member (an owner)');
@@ -314,6 +323,51 @@ select pg_temp.nobody();
 select is((select count(*)::int from public.members where name = 'Nope'), 0, '... no member was made');
 select is((select array_agg(action order by id)::text from public.team_log where action ~ '^join_'),
   '{join_requested,join_approved,join_requested,join_rejected}', 'the team log has every step');
+
+
+-- --------------------------------------------- turn back on, and add again (20261206010000)
+-- Here: Webby's account (web 1) is switched off; Grace's (web 2) too, because she was removed.
+select pg_temp.nobody();
+select ok(not has_function_privilege('authenticated', 'public.web_account_enable(uuid, uuid)', 'execute')
+      and has_function_privilege('service_role', 'public.web_account_enable(uuid, uuid)', 'execute'),
+  'web_account_enable is for the Edge Function (service role) only');
+select is(public.web_account_enable(pg_temp.phone(2), pg_temp.web(1)) ->> 'status', 'not_owner', 'a member can''t turn one back on');
+select is(public.web_account_enable(pg_temp.phone(1), pg_temp.phone(2)) ->> 'status', 'not_found', 'turn back on: website accounts only');
+select is(public.web_account_enable(pg_temp.phone(1), pg_temp.web(2)) ->> 'status', 'member_removed',
+  'turn back on: not for someone who left the team');
+select is(public.web_account_enable(pg_temp.phone(1), pg_temp.web(1)) ->> 'status', 'ok', 'an owner turns Webby''s account back on');
+insert into auth.sessions (id, user_id, created_at, updated_at)
+values (pg_temp.sess(7), pg_temp.web(1), '2026-11-30 08:00+02', '2026-11-30 08:00+02');
+select is(pg_temp.bikes(pg_temp.web(1), pg_temp.sess(7)), 1, '... she signs in again and sees the bikes');
+select is(public.web_account_enable(pg_temp.phone(1), pg_temp.web(1)) ->> 'status', 'ok', '... turning it on twice is fine');
+select is((select count(*)::int from public.team_log where action = 'web_account_enabled'), 1, '... logged once');
+select is(public.web_account_check(pg_temp.phone(1), 'web1@example.test', null, 'Someone', 'manager') ->> 'status',
+  'email_taken', 'an address in use (switched on) still can''t be added again');
+
+-- Adding a switched-off address again reuses its account, for whoever the owner picks.
+select is(public.web_account_disable(pg_temp.phone(1), pg_temp.web(1)) ->> 'status', 'ok', '(switched off again)');
+select is(public.web_account_check(pg_temp.phone(2), 'web1@example.test', null, 'Webby Two', 'manager') ->> 'status',
+  'not_owner', 'adding again: owners only');
+select is(public.web_account_check(pg_temp.phone(1), 'WEB1@example.test', null, 'Webby Two', 'manager'),
+  jsonb_build_object('status', 'ok', 'email', 'web1@example.test', 'user_id', pg_temp.web(1)),
+  'a switched-off address may be added again: the check hands back its account');
+select is(public.web_account_attach(pg_temp.phone(1), pg_temp.web(1), 'web1@example.test', null, 'Webby Two', 'manager') ->> 'readded',
+  'true', 'it is linked again (to a new person here)');
+select is((select member_id from public.devices where id = pg_temp.web(1)), pg_temp.mid('Webby Two'), '... to Webby Two');
+select is((select disabled_at from public.devices where id = pg_temp.web(1)), null, '... and switched on');
+select is((select count(*)::int from public.team_log where action = 'web_account_readded' and member_id = pg_temp.mid('Webby Two')),
+  1, '... logged');
+select is(public.web_account_attach(pg_temp.phone(1), pg_temp.web(1), 'web1@example.test', null, 'Webby Three', 'manager') ->> 'status',
+  'email_taken', 'an account that is on can''t be taken over by "adding it again"');
+select is(public.web_account_check(pg_temp.phone(1), 'grace@example.test', null, 'Grace B', 'manager') ->> 'user_id',
+  pg_temp.web(2)::text, 'the address of someone who left may be added again too');
+
+-- An address a phone (or anything that isn't a switched-off website account) uses stays refused.
+update auth.users set email = 'phone@example.test' where id = pg_temp.phone(2);   -- Kevin's phone
+select is(public.web_account_check(pg_temp.phone(1), 'phone@example.test', null, 'Phony', 'manager') ->> 'status',
+  'email_taken', 'an address a phone added to itself can''t be added');
+select is(public.web_account_attach(pg_temp.phone(1), pg_temp.phone(2), 'phone@example.test', null, 'Phony', 'manager') ->> 'status',
+  'email_taken', '... nor linked by passing its id');
 
 select * from finish();
 rollback;

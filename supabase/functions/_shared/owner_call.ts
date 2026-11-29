@@ -128,6 +128,7 @@ export function httpFor(status: string): number {
     case "email_taken":
     case "name_taken":
     case "has_web_account":
+    case "member_removed":
       return 409;
     case "too_many":
       return 429;
