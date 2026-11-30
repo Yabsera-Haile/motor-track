@@ -20,7 +20,7 @@ class SignedOut extends WebAccess {
 }
 
 /// Signed in, but not a manager's website account the database lets in
-/// (not invited, switched off, an owner or member). Show "Ask an owner".
+/// (not invited, switched off, an owner or member). Show No access (one message for all).
 class NoAccess extends WebAccess {
   const NoAccess({this.email});
   final String? email;
