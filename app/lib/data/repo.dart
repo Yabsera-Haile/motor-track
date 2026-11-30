@@ -66,7 +66,12 @@ class Repo extends ChangeNotifier {
     if (client.auth.currentSession == null) {
       await client.auth.signInAnonymously();
     }
-    final row = await client.from('devices').select('member_id, members(*)').eq('id', deviceId!).maybeSingle();
+    // Name the link: with a second devices -> members link the bare members(*) is refused (PGRST201).
+    final row = await client
+        .from('devices')
+        .select('member_id, members!devices_member_id_fkey(*)')
+        .eq('id', deviceId!)
+        .maybeSingle();
     me = row == null ? null : Member.fromRow(row['members'] as Map<String, dynamic>);
     return me;
   }

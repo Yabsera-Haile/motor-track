@@ -139,6 +139,27 @@ void expectNoError() {
   expect(find.textContaining("Couldn't"), findsNothing);
 }
 
+const _noAccess = "This account doesn't have access. Contact the person who gave you access.";
+
+/// The no-access screen: the one plain message, and nothing that tells why
+/// (not added, switched off, removed) or where things are in the app.
+void expectNoAccess() {
+  expect(find.text(_noAccess), findsOneWidget);
+  for (final word in [
+    'Settings',
+    'Manage team',
+    'Website accounts',
+    'switched off',
+    'removed',
+    'owner',
+    'invit',
+    '›',
+    '→',
+  ]) {
+    expect(find.textContaining(word), findsNothing, reason: 'the no-access screen says nothing about "$word"');
+  }
+}
+
 void main() {
   setUp(() => managerOnWeb = true);
 
@@ -153,30 +174,58 @@ void main() {
       expect(auth.signIns, 1);
       expectNoError();
     });
+
+    testWidgets('the sign-in page names no session rules', (tester) async {
+      await pumpWeb(tester, FakeAuth([const SignedOut()]), FakeApi());
+      for (final word in ['7 days', 'days', 'signed out after', 'without use', 'session']) {
+        expect(find.textContaining(word), findsNothing, reason: 'the sign-in page mentions "$word"');
+      }
+    });
   });
 
   group('no access', () {
-    testWidgets('a Google account Supabase refused (not invited, switched off): Ask an owner, no data', (tester) async {
+    testWidgets('a Google account Supabase refused (not invited, switched off): No access, no data', (tester) async {
       final auth = FakeAuth([const SignedOut()], refusal: 'Motor Track accounts are by invitation only.');
       final api = FakeApi();
       await pumpWeb(tester, auth, api);
-      expect(find.text('Ask an owner for access'), findsOneWidget);
+      expectNoAccess();
       expect(api.calls, 0);
       expect(auth.checks, 0);
       expect(find.textContaining('invitation only'), findsNothing, reason: 'plain words, not the raw error');
     });
 
-    testWidgets('signed in but not a manager\'s website account: Ask an owner, no data', (tester) async {
+    testWidgets('signed in but not a manager\'s website account: No access, no data', (tester) async {
       final auth = FakeAuth([const NoAccess(email: 'someone@gmail.com'), const SignedOut()]);
       final api = FakeApi();
       await pumpWeb(tester, auth, api);
-      expect(find.text('Ask an owner for access'), findsOneWidget);
-      expect(find.textContaining('someone@gmail.com'), findsOneWidget);
+      expectNoAccess();
+      expect(find.text('Signed in as someone@gmail.com'), findsOneWidget);
       expect(api.calls, 0);
       await tester.tap(find.text('Use another Google account'));
       await settle(tester);
       expect(auth.signOuts, 1);
       expect(find.text('Sign in with Google'), findsOneWidget);
+    });
+
+    testWidgets('not added, switched off and removed all read exactly the same', (tester) async {
+      final texts = <List<String>>[];
+      for (final auth in [
+        FakeAuth([const SignedOut()], refusal: 'Motor Track accounts are by invitation only. Ask an owner to add you.'),
+        FakeAuth([const SignedOut()], refusal: 'User is banned'),
+        FakeAuth([const NoAccess()]),
+      ]) {
+        await pumpWeb(tester, auth, FakeApi());
+        expectNoAccess();
+        texts.add([for (final t in tester.widgetList<Text>(find.byType(Text))) t.data ?? '']);
+      }
+      expect(texts[1], texts[0]);
+      expect(texts[2], texts[0]);
+    });
+
+    testWidgets('with no email known, no "Signed in as" line', (tester) async {
+      await pumpWeb(tester, FakeAuth([const NoAccess()]), FakeApi());
+      expectNoAccess();
+      expect(find.textContaining('Signed in as'), findsNothing);
     });
   });
 
@@ -211,14 +260,14 @@ void main() {
       expectNoError();
     });
 
-    testWidgets('switched off while signed in: Ask an owner, no data', (tester) async {
+    testWidgets('switched off while signed in: No access, no data', (tester) async {
       final auth = FakeAuth([const Allowed(grace), const NoAccess()]);
       final api = FakeApi();
       await pumpWeb(tester, auth, api);
       api.allowed = false;
       await tester.tap(find.byTooltip('Refresh'));
       await settle(tester);
-      expect(find.text('Ask an owner for access'), findsOneWidget);
+      expectNoAccess();
       expect(find.textContaining('RD 202 B'), findsNothing);
     });
 

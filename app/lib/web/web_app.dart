@@ -40,7 +40,7 @@ class WebApp extends StatelessWidget {
   );
 }
 
-/// Sign in, "Ask an owner", or the manager's app, and back again whenever the
+/// Sign in, No access, or the manager's app, and back again whenever the
 /// session ends (Sign out now, 7 days without use, switched off).
 class WebGate extends StatefulWidget {
   const WebGate({super.key, required this.auth, required this.api});
@@ -202,15 +202,13 @@ class SignInScreen extends StatelessWidget {
         icon: const Icon(Icons.login),
         label: const Text('Sign in with Google'),
       ),
-      const SizedBox(height: 14),
-      const Text(
-        'You are signed out after 7 days without use.',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 13, color: Palette.ink2),
-      ),
     ],
   );
 }
+
+/// The one message for every account the website doesn't let in: never added,
+/// switched off or removed all read the same, so it tells a stranger nothing.
+const noAccessMessage = "This account doesn't have access. Contact the person who gave you access.";
 
 class NoAccessScreen extends StatelessWidget {
   const NoAccessScreen({super.key, this.email, required this.onOtherAccount});
@@ -222,14 +220,11 @@ class NoAccessScreen extends StatelessWidget {
     children: [
       const Icon(Icons.lock_outline, size: 40, color: Palette.ink2),
       const SizedBox(height: 12),
-      const Text('Ask an owner for access', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 8),
-      Text(
-        '${email ?? 'This Google account'} can\'t open Motor Track. The website is for managers an owner '
-        'has added: in the app, Settings → Manage team → Website accounts. If yours was switched off, '
-        'an owner can turn it back on.',
-        style: const TextStyle(fontSize: 15, color: Palette.ink2, height: 1.45),
-      ),
+      const Text(noAccessMessage, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, height: 1.4)),
+      if (email != null) ...[
+        const SizedBox(height: 10),
+        Text('Signed in as $email', style: const TextStyle(fontSize: 15, color: Palette.ink2)),
+      ],
       const SizedBox(height: 24),
       OutlinedButton(onPressed: onOtherAccount, child: const Text('Use another Google account')),
     ],
