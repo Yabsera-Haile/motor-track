@@ -65,7 +65,7 @@ flutter:
   # loads a font from Google Fonts or a CDN (Apache 2.0, fonts/LICENSE-Roboto.txt;
   # copied from the Flutter SDK's material_fonts).
   fonts:
-    - family: MotorTrackRoboto
+    - family: Roboto
       fonts:
         - asset: fonts/Roboto-Regular.ttf
         - asset: fonts/Roboto-Medium.ttf

@@ -51,4 +51,27 @@ if grep -qiE 'googletagmanager|google-analytics|gtag\(|sentry|segment\.io|mixpan
 fi
 if grep -qE 'sb_secret_|service_role' "$js"; then fail "the build contains a secret key"; fi
 
+# 5. The Netlify headers: the strict CSP with only our Supabase address, and the rest.
+h=$dir/_headers
+[ -f "$h" ] || fail "_headers is missing (app/web/_headers)"
+if grep -q '__SUPABASE_' "$h"; then fail "_headers still has a placeholder (build with tools/build_web.sh)"; fi
+csp=$(grep -m1 'Content-Security-Policy:' "$h" || true)
+[ -n "$csp" ] || fail "_headers has no Content-Security-Policy"
+for part in "default-src 'none'" "script-src 'self' 'wasm-unsafe-eval';" "frame-ancestors 'none'" "object-src 'none'" "base-uri 'self'"; do
+  [[ "$csp" == *"$part"* ]] || fail "the CSP lacks: $part"
+done
+inline_scripts="script-src[^;]*'unsafe-inline'"
+if [[ "$csp" == *"'unsafe-eval'"* ]] || [[ "$csp" =~ $inline_scripts ]]; then
+  fail "the CSP allows inline scripts or eval"
+fi
+if [ -n "$supabase_host" ]; then
+  [[ "$csp" == *"connect-src 'self' https://$supabase_host wss://$supabase_host;"* ]]     || fail "the CSP's connect-src isn't exactly this site and https/wss://$supabase_host"
+fi
+for header in 'Strict-Transport-Security: max-age=' 'X-Content-Type-Options: nosniff' 'Referrer-Policy: no-referrer'               'Permissions-Policy:' 'Cross-Origin-Opener-Policy: same-origin' 'X-Robots-Tag: noindex'; do
+  grep -q -F "$header" "$h" || fail "_headers lacks $header"
+done
+for path in /index.html /flutter_bootstrap.js; do
+  awk -v p="$path" '$0 == p {f=1; next} /^[^ ]/ {f=0} f && /Cache-Control: no-cache/ {ok=1} END {exit !ok}' "$h"     || fail "_headers doesn't set no-cache on $path"
+done
+
 echo "check_web_build: ok ($dir)"
