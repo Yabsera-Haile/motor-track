@@ -3,7 +3,7 @@
 //
 //   npx supabase@3.0.0 start          (with edge-runtime; the hook is in config.toml)
 //   eval "$(npx supabase@3.0.0 status -o env)"; export API_URL PUBLISHABLE_KEY SECRET_KEY
-//   node --test supabase/tests/functions/
+//   node --test 'supabase/tests/functions/*.test.mjs'
 //
 // Website users get a session through an admin magic link here; on the real
 // site it comes from Google, which links to the same account by the address.

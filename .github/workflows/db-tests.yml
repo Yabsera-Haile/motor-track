@@ -1,14 +1,15 @@
 # Runs the pgTAP database tests (supabase/tests/database) on a throwaway local
-# Supabase, the same way as on a laptop. Needs no secrets: nothing here touches
+# Supabase, the same way as on a laptop. The end-to-end tests also run the
+# app's own lookups from repo.dart and web_auth.dart, hence those two paths. Needs no secrets: nothing here touches
 # the live project.
 name: Database tests
 
 on:
   push:
     branches: [main]
-    paths: ['supabase/**', '.github/workflows/db-tests.yml']
+    paths: ['supabase/**', 'app/lib/data/repo.dart', 'app/lib/web/web_auth.dart', '.github/workflows/db-tests.yml']
   pull_request:
-    paths: ['supabase/**', '.github/workflows/db-tests.yml']
+    paths: ['supabase/**', 'app/lib/data/repo.dart', 'app/lib/web/web_auth.dart', '.github/workflows/db-tests.yml']
   workflow_dispatch:
 
 permissions:
@@ -59,7 +60,7 @@ jobs:
         run: |
           eval "$(npx --yes supabase@3.0.0 status -o env)"
           export API_URL PUBLISHABLE_KEY SECRET_KEY
-          node --test supabase/tests/functions/web_accounts.test.mjs
+          node --test 'supabase/tests/functions/*.test.mjs'
 
       - name: Stop
         if: always()
