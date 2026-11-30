@@ -93,7 +93,8 @@ class SupabaseWebAuth implements WebAuth {
     final uid = client.auth.currentUser?.id;
     if (uid == null) return null;
     try {
-      return await client.from('devices').select('kind, members(*)').eq('id', uid).maybeSingle();
+      // Name the link: with a second devices -> members link the bare members(*) is refused (PGRST201).
+      return await client.from('devices').select('kind, members!devices_member_id_fkey(*)').eq('id', uid).maybeSingle();
     } on PostgrestException catch (e) {
       // An expired or revoked token: treat as nothing back, so check() asks Auth.
       debugPrint('access check: ${e.code} ${e.message}');
