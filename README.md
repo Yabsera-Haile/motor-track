@@ -444,7 +444,7 @@ The website accounts end to end: the real local Auth server, the sign-up hook an
 
 ```bash
 eval "$(npx supabase@3.0.0 status -o env)"; export API_URL PUBLISHABLE_KEY SECRET_KEY
-node --test supabase/tests/functions/web_accounts.test.mjs
+node --test 'supabase/tests/functions/*.test.mjs'
 ```
 
 GitHub runs both on every pull request that changes `supabase/` (and on pushes to `main`); see [.github/workflows/db-tests.yml](.github/workflows/db-tests.yml).
