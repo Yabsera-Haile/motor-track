@@ -132,8 +132,10 @@ select is(pg_temp.try(2, $$update public.message_templates set kind = kind$$), '
 select is(pg_temp.try(2, $$update public.settings set deadline_time = '19:00', missed_alert_offset = '7 hours',
   overpay_alerts = true, reader_silence_hours = 6, payment_push = true$$), 'ok', 'settings: every setting the app changes');
 select is(pg_temp.try(2, $$update public.settings set id = id$$), '42501', 'settings: nothing else');
-select is(pg_temp.try(2, $$update public.vehicles set plate = 'RD 203 B', momo_usernames = '{ERIC}', is_active = true,
+select is(pg_temp.try(2, $$update public.vehicles set plate = 'RD 203 B', is_active = true,
   deleted_at = null$$), 'ok', 'vehicles: the vehicle form, switch, delete');
+select is(pg_temp.try(2, $$update public.vehicles set momo_usernames = '{ERIC}'$$), 'P0001',
+  'vehicles: a driver''s MoMo names change only with update_driver (0.11.0: the old app is told to update)');
 select is(pg_temp.try(2, $$update public.vehicles set dues_through = '2020-01-01'$$), '42501', 'vehicles: no dues_through');
 select is(pg_temp.try(2, $$update public.vehicles set created_at = now()$$), '42501', 'vehicles: no created_at');
 select is(pg_temp.try(2, $$insert into public.vehicles (id, driver_name, plate, phone, amount, start_date)
