@@ -20,8 +20,11 @@ abstract final class Palette {
   static const lateLine = Color(0xFFE08A12);
   static const bad = Color(0xFFB42318);
   static const badBg = Color(0xFFFDECEA);
-  static const missFill = Color(0xFFFBD5D1);
-  static const missLine = Color(0xFFD92D20);
+  // Day squares, in order: on time (green) → late (amber) → paid after the Day missed
+  // time (rust: browner than the red, darker than amber) → missed, still unpaid (red).
+  // White day numbers: 6.9:1 on rust, 4.8:1 on red.
+  static const paidAfterCutoff = Color(0xFF8F4513);
+  static const missed = Color(0xFFD92D20);
   static const rest = Color(0xFFE3E6EA);
   // Excused days: owe nothing, by the owner's decision.
   static const excused = Color(0xFFE5E9FB);

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/card_state.dart';
 import '../data/models.dart';
 import '../theme.dart';
+import 'day_squares.dart';
 
 class VehicleCard extends StatelessWidget {
   const VehicleCard({
@@ -244,35 +245,6 @@ class DaySquare extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) {
-    final r = BorderRadius.circular(size * 0.28);
-    return switch (cell) {
-      DayCell.ok => _box(Palette.ok, null, r),
-      DayCell.late => _box(Palette.late, null, r),
-      DayCell.miss => _box(Palette.missFill, Border.all(color: Palette.missLine, width: 1.5), r),
-      DayCell.missPaid => _box(Palette.surface, Border.all(color: Palette.missLine, width: 1.5), r),
-      DayCell.rest => _box(Palette.rest, null, r),
-      DayCell.excused => _box(Palette.excused, Border.all(color: Palette.excusedInk), r),
-      DayCell.due => _box(Palette.surface, Border.all(color: Palette.ink, width: 1.5), r),
-      DayCell.none || DayCell.future => _box(Palette.surface, Border.all(color: Palette.control), r),
-      DayCell.part => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          borderRadius: r,
-          border: Border.all(color: Palette.lateLine, width: 1.5),
-          gradient: const LinearGradient(
-            colors: [Palette.late, Palette.late, Palette.surface, Palette.surface],
-            stops: [0, 0.5, 0.5, 1],
-          ),
-        ),
-      ),
-    };
-  }
-
-  Widget _box(Color fill, Border? border, BorderRadius r) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(color: fill, border: border, borderRadius: r),
-  );
+  Widget build(BuildContext context) =>
+      Container(width: size, height: size, decoration: dayDecoration(cell, radius: size * 0.28));
 }

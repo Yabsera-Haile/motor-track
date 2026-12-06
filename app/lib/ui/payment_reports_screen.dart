@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import '../data/card_state.dart' show DayCell, dayCell;
 import '../data/owner_reports.dart';
 import '../data/repo.dart';
+import '../data/spells.dart';
 import '../format.dart';
 import '../theme.dart';
+import 'day_squares.dart';
+import 'report_card.dart' show SpellTag;
 
 /// Reports → Payment reports (owners and members): the fleet week over week,
 /// drivers ranked by on-time rate, a driver's detail, and arrears.
@@ -211,7 +214,11 @@ class _RankingTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final drivers = rankDrivers(rows);
+    final sections = rankingSections(rows);
+    Widget heading(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+      child: Text(text, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+    );
     return ListView(
       padding: const EdgeInsets.only(bottom: 24),
       children: [
@@ -219,26 +226,61 @@ class _RankingTab extends StatelessWidget {
         const Padding(
           padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: Text(
-            'By on-time rate. Excused, rest and still-open days don\'t count.',
+            "By on-time rate. Excused, rest and still-open days don't count.",
             style: TextStyle(fontSize: 13, color: Palette.ink2),
           ),
         ),
-        for (final (i, d) in drivers.indexed)
-          Card(
-            margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: ListTile(
-              onTap: () => onOpen(d),
-              leading: CircleAvatar(child: Text('${i + 1}')),
-              title: Text('${d.plate} · ${d.driverName}${d.isActive ? '' : ' (off)'}'),
-              subtitle: Text(
-                '${d.onTime} on time · ${d.late} late · ${d.partial} partial · ${d.missed} missed'
-                ' · streak ${d.onTimeStreak}'
-                '${d.forgivenDays + d.postponedDays > 0 ? ' · excused ${d.forgivenDays} forgiven, ${d.postponedDays} postponed' : ''}',
-              ),
-              trailing: Text(pctText(d.onTimePct), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            ),
-          ),
+        for (final (i, d) in sections.ranked.indexed) _DriverCard(d, leading: Text('${i + 1}'), onOpen: onOpen),
+        for (final d in sections.noDays) _DriverCard(d, onOpen: onOpen),
+        if (sections.former.isNotEmpty) ...[
+          heading('Former drivers'),
+          for (final d in sections.former) _DriverCard(d, onOpen: onOpen),
+        ],
       ],
+    );
+  }
+}
+
+/// One driver in the ranking. [leading]: his rank; null: unranked (former, or no days yet).
+class _DriverCard extends StatelessWidget {
+  const _DriverCard(this.d, {required this.onOpen, this.leading});
+  final DriverTotal d;
+  final ValueChanged<DriverTotal> onOpen;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    final noDays = d.settled == 0;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: ListTile(
+        onTap: () => onOpen(d),
+        leading: leading == null
+            ? const CircleAvatar(backgroundColor: Palette.muteBg, child: Icon(Icons.person_outline, size: 20))
+            : CircleAvatar(child: leading),
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                '${d.plate} · ${d.driverName}${d.isActive || d.spell?.isFormer == true ? '' : ' (off)'}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (d.spell != null && !d.spell!.isCurrent) ...[const SizedBox(width: 8), SpellTag(d.spell!.tag)],
+          ],
+        ),
+        subtitle: Text(
+          noDays
+              ? [if (d.spell != null) d.spell!.spanText(kigaliToday()), 'No days yet'].join(' · ')
+              : '${d.spell == null ? '' : '${d.spell!.spanText(kigaliToday())} · '}'
+                    '${d.onTime} on time · ${d.late} late · ${d.partial} partial · ${d.missed} missed'
+                    ' · streak ${d.onTimeStreak}'
+                    '${d.forgivenDays + d.postponedDays > 0 ? ' · excused ${d.forgivenDays} forgiven, ${d.postponedDays} postponed' : ''}',
+        ),
+        trailing: noDays
+            ? null
+            : Text(pctText(d.onTimePct), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      ),
     );
   }
 }
@@ -315,7 +357,21 @@ class DriverReportScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
         children: [
-          Text(d.driverName, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+          Row(
+            children: [
+              Flexible(
+                child: Text(d.driverName, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+              ),
+              if (d.spell != null) ...[const SizedBox(width: 8), SpellTag(d.spell!.tag)],
+            ],
+          ),
+          if (d.spell != null)
+            Text(
+              d.spell!.endDate == null
+                  ? '${d.plate} · ${d.spell!.spanText(kigaliToday())}'
+                  : 'Drove ${d.plate} ${dayRange(d.spell!.startDate, d.spell!.endDate!)}',
+              style: const TextStyle(fontSize: 13, color: Palette.ink2),
+            ),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -332,19 +388,23 @@ class DriverReportScreen extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           FutureBuilder(
-            future: repo.ledgerDays(d.vehicleId, from, to),
+            future: repo.ledgerDays(d.vehicleId, from, to, assignmentId: d.assignmentId),
             builder: (context, snap) {
               final days = snap.data;
               if (days == null) return const SizedBox(height: 40);
-              return Wrap(
-                spacing: 4,
-                runSpacing: 4,
+              final cells = [for (final day in days) dayCell(day.outcome, paidLater: day.paidLater)];
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final day in days)
-                    _Square(
-                      day: day.day,
-                      cell: dayCell(day.outcome, paidLater: day.paidLater),
-                    ),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      for (final (i, day) in days.indexed) _Square(day: day.day, cell: cells[i]),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  DayLegend(shown: cells.toSet()),
                 ],
               );
             },
@@ -381,23 +441,12 @@ class _Square extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (bg, border) = switch (cell) {
-      DayCell.ok => (Palette.ok, null),
-      DayCell.late => (Palette.late, null),
-      DayCell.part => (Palette.warnBg, Border.all(color: Palette.lateLine, width: 1.5)),
-      DayCell.miss => (Palette.missFill, Border.all(color: Palette.missLine, width: 1.5)),
-      DayCell.missPaid => (Palette.surface, Border.all(color: Palette.missLine, width: 1.5)),
-      DayCell.rest => (Palette.rest, null),
-      DayCell.excused => (Palette.excused, Border.all(color: Palette.excusedInk)),
-      DayCell.due => (Palette.surface, Border.all(color: Palette.ink, width: 1.5)),
-      DayCell.none || DayCell.future => (Palette.surface, Border.all(color: Palette.control)),
-    };
     return Tooltip(
       message: shortDate(day),
       child: Container(
         width: 18,
         height: 18,
-        decoration: BoxDecoration(color: bg, border: border, borderRadius: BorderRadius.circular(4)),
+        decoration: dayDecoration(cell, radius: 4),
       ),
     );
   }

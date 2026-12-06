@@ -20,6 +20,8 @@ import '../data/phone.dart';
 import '../format.dart';
 import '../prefs.dart';
 import '../theme.dart';
+import 'day_squares.dart';
+import 'report_card.dart';
 import 'call_driver.dart';
 import 'vehicle_card.dart' show DayStrip, StatusPill, toneText;
 
@@ -419,16 +421,13 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
                                       child: Container(
                                         width: 16,
                                         height: 16,
-                                        decoration: BoxDecoration(
-                                          color: _cellColor(d.cell),
-                                          borderRadius: BorderRadius.circular(3),
-                                          // Selected: blue. Missed, paid later: a red outline instead of solid red.
-                                          border: d.date == selected
-                                              ? Border.all(color: Palette.blue, width: 2)
-                                              : d.cell == DayCell.missPaid
-                                              ? Border.all(color: Palette.missLine, width: 2)
-                                              : null,
-                                        ),
+                                        // Selected: a blue outline.
+                                        decoration: d.date == selected
+                                            ? dayDecoration(
+                                                d.cell,
+                                                radius: 3,
+                                              ).copyWith(border: Border.all(color: Palette.blue, width: 2))
+                                            : dayDecoration(d.cell, radius: 3),
                                       ),
                                     ),
                                 ],
@@ -456,7 +455,15 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
                                     ],
                                   ),
                                 ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 4),
+                            DayLegend(
+                              shown: {
+                                for (final d in calendar.values) d.cell,
+                                // The 5-week grid also draws days with nothing due.
+                                if (_period == null) DayCell.none,
+                              },
+                            ),
+                            const SizedBox(height: 10),
                             Text(
                               '${weekdayShort[selected.weekday - 1]} ${shortDate(selected)} · ${managerDayLabel(day)}',
                               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
@@ -498,19 +505,6 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
   }
 }
 
-/// The fill colour of a small day square (longer calendar periods).
-Color _cellColor(DayCell c) => switch (c) {
-  DayCell.ok => Palette.ok,
-  DayCell.late => Palette.late,
-  DayCell.part => Palette.lateLine,
-  DayCell.miss => Palette.missLine,
-  DayCell.missPaid => Palette.surface,
-  DayCell.rest => Palette.rest,
-  DayCell.excused => Palette.excusedInk,
-  DayCell.due => Palette.ink,
-  DayCell.none || DayCell.future => Palette.control,
-};
-
 /// "Paid on time", "Partly paid", "Excused · Sick"… for a tapped day.
 String managerDayLabel(ManagerDay? d) {
   if (d == null) return 'Nothing due';
@@ -538,17 +532,6 @@ class _DaySquare extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (bg, fg, border) = switch (cell) {
-      DayCell.ok => (Palette.ok, Colors.white, null),
-      DayCell.late => (Palette.late, Palette.ink, null),
-      DayCell.part => (Palette.warnBg, Palette.warn, Border.all(color: Palette.lateLine, width: 2)),
-      DayCell.miss => (Palette.missFill, Palette.bad, Border.all(color: Palette.missLine, width: 2)),
-      DayCell.missPaid => (Palette.surface, Palette.bad, Border.all(color: Palette.missLine, width: 2)),
-      DayCell.rest => (Palette.rest, Palette.ink2, null),
-      DayCell.excused => (Palette.excused, Palette.excusedInk, Border.all(color: Palette.excusedInk)),
-      DayCell.due => (Palette.surface, Palette.ink, Border.all(color: Palette.ink, width: 2)),
-      DayCell.none || DayCell.future => (Palette.surface, Palette.ink3, Border.all(color: Palette.control)),
-    };
     return Semantics(
       button: true,
       selected: selected,
@@ -560,14 +543,12 @@ class _DaySquare extends StatelessWidget {
           aspectRatio: 1,
           child: Container(
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(8),
-              border: selected ? Border.all(color: Palette.blue, width: 3) : border,
-            ),
+            decoration: selected
+                ? dayDecoration(cell, radius: 8, numbered: true).copyWith(border: Border.all(color: Palette.blue, width: 3))
+                : dayDecoration(cell, radius: 8, lineWidth: 2, numbered: true),
             child: Text(
               '${day.day}',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: fg),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: dayLook(cell).number),
             ),
           ),
         ),
@@ -683,61 +664,66 @@ class ManagerPeriodChips extends StatelessWidget {
 
 String pct(int? p) => p == null ? '–' : '$p%';
 
+/// A bike in the manager's report, split by the drivers of the period:
+/// percentages only, worked out per driver.
 class _ReportCard extends StatelessWidget {
   const _ReportCard({required this.row});
   final ManagerReportRow row;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: 10),
-    child: Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            '${row.plate} · ${row.driverName}${row.isActive ? '' : ' (off)'}',
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _Pct('Collected', row.collectionPct),
-              _Pct('On time', row.onTimePct),
-              _Pct('Late', row.latePct),
-              _Pct('Missed', row.missedPct, bad: true),
-            ],
-          ),
-          if (row.weekly.length > 1) ...[
-            const SizedBox(height: 12),
-            const Text('Collected, week by week', style: TextStyle(fontSize: 12, color: Palette.ink2)),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 56,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  for (final (week, p) in row.weekly)
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        child: Tooltip(
-                          message: '${shortDate(week)}: ${pct(p)}',
-                          child: Container(
-                            height: 6 + 44 * ((p ?? 0).clamp(0, 100) / 100),
-                            decoration: BoxDecoration(color: Palette.ink, borderRadius: BorderRadius.circular(3)),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+  Widget build(BuildContext context) {
+    final today = kigaliToday();
+    final spells = [for (final d in row.drivers) d.spell];
+    final several = row.drivers.length >= 2;
+    final top = row.topRates;
+    final shades = spellShades(spells);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SpellTitle(header: row.header, switchedOff: !row.isActive && row.currentDriverName != null),
+            const SizedBox(height: 10),
+            // Several drivers: only the bike's Collected here; each driver's own rates below.
+            Row(
+              children: several
+                  ? [_Pct('Collected', top.collectionPct), const Spacer(flex: 3)]
+                  : [
+                      _Pct('Collected', top.collectionPct),
+                      _Pct('On time', top.onTimePct),
+                      _Pct('Late', top.latePct),
+                      _Pct('Missed', top.missedPct, bad: true),
+                    ],
             ),
+            if (several) ...[
+              const SizedBox(height: 8),
+              for (final d in row.drivers)
+                SpellRow(
+                  spell: d.spell,
+                  today: today,
+                  shade: shades[d.spell.assignmentId],
+                  figures: d.days == 0
+                      ? const []
+                      : [
+                          ('Collected', pctOrDash(d.rates.collectionPct), false),
+                          ('On time', pctOrDash(d.rates.onTimePct), false),
+                          ('Late', pctOrDash(d.rates.latePct), false),
+                          ('Missed', pctOrDash(d.rates.missedPct), (d.rates.missedPct ?? 0) > 0),
+                        ],
+                  note: d.paybackOnly ? 'Paid in this period for earlier days' : null,
+                ),
+            ],
+            if (row.weekly.length > 1) ...[
+              const SizedBox(height: 12),
+              StackedWeekBars(weeks: row.weekly, spells: spells),
+            ],
           ],
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Pct extends StatelessWidget {

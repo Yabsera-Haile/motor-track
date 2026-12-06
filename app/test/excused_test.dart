@@ -180,6 +180,7 @@ void main() {
       amountDue: s == DueStatus.excused ? 0 : amount,
       status: s,
       paidByCutoff: paid,
+      amountPaid: paid,
       excuseKind: kind,
     );
     final data = ReportData(

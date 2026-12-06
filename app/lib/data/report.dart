@@ -6,6 +6,7 @@ import '../format.dart';
 import 'card_state.dart' show DayCell;
 import 'history.dart' show cellForStatus;
 import 'models.dart';
+import 'spells.dart';
 
 // ---------------------------------------------------------------------------
 // The period a report covers
@@ -155,11 +156,20 @@ class ReportDue {
     this.paidByCutoff = 0,
     this.excuseKind,
     this.paidLaterAt,
+    this.assignmentId,
+    this.amountPaid = 0,
   });
 
   final String vehicleId;
+
+  /// Whose day it was (null from servers before 0.11.0).
+  final String? assignmentId;
   final DateTime day;
+  /// What the day owed (a written-off part included: it was owed, then forgiven).
   final int amountDue;
+
+  /// What has been paid for this day so far, whenever it was sent (never more than [amountDue]).
+  final int amountPaid;
   final DueStatus status;
 
   /// A missed day paid in full later: when.
@@ -172,12 +182,16 @@ class ReportDue {
   /// What reached this day from payments sent before its Day missed time.
   final int paidByCutoff;
 
-  static const columns = 'vehicle_id, due_date, amount_due, status, paid_by_cutoff, excuse_kind, arrears_cleared_at';
+  static const columns =
+      'vehicle_id, assignment_id, due_date, amount_due, amount_paid, written_off_amount, status, paid_by_cutoff, '
+      'excuse_kind, arrears_cleared_at';
 
   factory ReportDue.fromRow(Map<String, dynamic> r) => ReportDue(
     vehicleId: r['vehicle_id'] as String,
+    assignmentId: r['assignment_id'] as String?,
     day: parseDate(r['due_date'] as String),
-    amountDue: (r['amount_due'] as num).toInt(),
+    amountDue: (r['amount_due'] as num).toInt() + ((r['written_off_amount'] as num?)?.toInt() ?? 0),
+    amountPaid: (r['amount_paid'] as num?)?.toInt() ?? 0,
     status: dueStatusFromDb(r['status'] as String),
     paidByCutoff: (r['paid_by_cutoff'] as num).toInt(),
     excuseKind: r['excuse_kind'] as String?,
@@ -201,21 +215,27 @@ class ReportDue {
 
   /// Paid in full after the deadline, before the Day missed time.
   bool get paidLate => status == DueStatus.late;
+
+  bool get onTime => status == DueStatus.onTime;
 }
 
 class ReportPayment {
-  const ReportPayment({required this.vehicleId, required this.amount, required this.day});
+  const ReportPayment({required this.vehicleId, required this.amount, required this.day, this.assignmentId});
 
   final String vehicleId;
+
+  /// The driver (assignment) who paid it.
+  final String? assignmentId;
   final int amount;
 
   /// The Kigali date it was paid.
   final DateTime day;
 
-  static const columns = 'vehicle_id, amount, paid_at';
+  static const columns = 'vehicle_id, assignment_id, amount, paid_at';
 
   factory ReportPayment.fromRow(Map<String, dynamic> r) => ReportPayment(
     vehicleId: r['vehicle_id'] as String,
+    assignmentId: r['assignment_id'] as String?,
     amount: (r['amount'] as num).toInt(),
     day: dateOnly(toKigali(DateTime.parse(r['paid_at'] as String))),
   );
@@ -244,11 +264,54 @@ class ReportData {
 // Collections
 // ---------------------------------------------------------------------------
 
+/// Figures of one driver's days on a bike in the period (or a whole bike's).
+/// [collected] is what was paid FOR the period's days (whenever it was sent),
+/// so a period with an unpaid day never shows 100%.
+class Tally {
+  int collected = 0;
+
+  /// Money he sent in the period, for any day (only to show a paid-back amount).
+  int received = 0;
+  int expected = 0;
+  int onTime = 0;
+  int missed = 0;
+  int late = 0;
+  int partial = 0;
+
+  /// Days whose outcome is known: on time, late, partly paid or missed.
+  int get settled => onTime + late + partial + missed;
+  int? get rate => percent(collected, expected);
+  int? get onTimePct => percent(onTime, settled);
+  int? get latePct => percent(late, settled);
+  int? get missedPct => percent(missed, settled);
+}
+
+/// One driver of a bike in the period.
+class DriverTally extends Tally {
+  DriverTally(this.spell);
+  final ReportSpell spell;
+}
+
 class VehicleTotals {
-  VehicleTotals(this.vehicle);
+  VehicleTotals(this.vehicle, {this.drivers = const [], this.currentDriverName});
 
   final ReportVehicle vehicle;
+
+  /// Each driver of the period, newest first (empty when the drivers aren't known).
+  final List<DriverTally> drivers;
+
+  /// Who drives it now; null: nobody.
+  final String? currentDriverName;
+
+  /// "TD 912 S · Didier" + former, or "TD 912 S" with "2 drivers in this period".
+  SpellHeader get header => drivers.isEmpty
+      ? SpellHeader(title: '${vehicle.plate} · ${vehicle.driverName}')
+      : SpellHeader.of(vehicle.plate, [for (final d in drivers) d.spell], currentDriverName);
+  /// Paid for the period's days (whenever it was sent), never more than they owed.
   int collected = 0;
+
+  /// Money sent in the period, for any day or kept as credit.
+  int received = 0;
   int expected = 0;
   int missed = 0;
   int late = 0;
@@ -264,7 +327,7 @@ class VehicleTotals {
 
 enum BucketSize { day, week, month }
 
-/// One bar of the "Collected" chart.
+/// One bar of the "Collected" chart: what was paid for its days / what they owed.
 class Bucket {
   Bucket(this.start, this.label);
 
@@ -303,6 +366,9 @@ class CollectionsReport {
   final Map<String, List<DayCell>> calendar;
 
   int get collected => rows.fold(0, (t, r) => t + r.collected);
+
+  /// Money sent in the period by the chosen bikes' drivers, for any day.
+  int get received => rows.fold(0, (t, r) => t + r.received);
   int get expected => rows.fold(0, (t, r) => t + r.expected);
   int get missed => rows.fold(0, (t, r) => t + r.missed);
   int get late => rows.fold(0, (t, r) => t + r.late);
@@ -330,17 +396,27 @@ class CollectionsReport {
   }
 
   /// [only] is the chosen vehicle ids (null = all). [owed] is what each
-  /// vehicle owes right now, from Home.
+  /// vehicle owes right now, from Home. [assignments] (who drove which bike
+  /// when) splits each bike by its drivers in the period.
   factory CollectionsReport.build(
     ReportData data,
     ReportPeriod period, {
     Set<String>? only,
     Map<String, int> owed = const {},
+    List<Assignment> assignments = const [],
+    DateTime? today,
   }) {
     final dues = data.dues.where((d) => period.contains(d.day)).toList();
     final payments = data.payments.where((p) => period.contains(p.day)).toList();
 
-    final present = {for (final d in dues) d.vehicleId, for (final p in payments) p.vehicleId};
+    final present = {
+      for (final d in dues) d.vehicleId,
+      for (final p in payments) p.vehicleId,
+      // As the server's reports: a bike whose first driver started by the period's end, even if
+      // its start date (the current driver's) is later, e.g. between two drivers.
+      for (final a in assignments)
+        if (!a.startDate.isAfter(period.to)) a.vehicleId,
+    };
     // Active ones first, then switched off; by plate.
     final vehicles = data.vehicles.where((v) => present.contains(v.id) || !v.startDate.isAfter(period.to)).toList()
       ..sort((a, b) => a.isActive != b.isActive ? (a.isActive ? -1 : 1) : a.plate.compareTo(b.plate));
@@ -349,11 +425,32 @@ class CollectionsReport {
     if (chosen.isEmpty) chosen = vehicles;
     final ids = {for (final v in chosen) v.id};
 
-    final rows = {for (final v in chosen) v.id: VehicleTotals(v)};
+    final now = today ?? kigaliToday();
+    final rows = {
+      for (final v in chosen)
+        v.id: () {
+          final (spells, current) = periodSpells(v.id, assignments, period, payments, now);
+          return VehicleTotals(v, drivers: [for (final s in spells) DriverTally(s)], currentDriverName: current);
+        }(),
+    };
+    final tallies = {
+      for (final r in rows.values)
+        for (final d in r.drivers) d.spell.assignmentId: d,
+    };
     for (final p in payments) {
-      rows[p.vehicleId]?.collected += p.amount;
+      tallies[p.assignmentId]?.received += p.amount;
+      rows[p.vehicleId]?.received += p.amount;
     }
     for (final d in dues) {
+      final t = tallies[d.assignmentId];
+      if (t != null && !d.isRest && !d.isExcused) {
+        t.expected += d.amountDue;
+        t.collected += d.amountPaid;
+        if (d.onTime) t.onTime++;
+        if (d.missed) t.missed++;
+        if (d.partial) t.partial++;
+        if (d.paidLate) t.late++;
+      }
       final r = rows[d.vehicleId];
       if (r == null) continue;
       if (d.isRest) {
@@ -364,6 +461,7 @@ class CollectionsReport {
         r.forgiven++;
       } else {
         r.expected += d.amountDue;
+        r.collected += d.amountPaid;
       }
       if (d.missed) r.missed++;
       if (d.partial) r.partial++;
@@ -406,11 +504,12 @@ class CollectionsReport {
                 },
         ),
     };
-    for (final p in payments) {
-      if (ids.contains(p.vehicleId)) buckets[startOf(p.day)]?.collected += p.amount;
-    }
     for (final d in dues) {
-      if (ids.contains(d.vehicleId) && !d.isRest) buckets[startOf(d.day)]?.expected += d.amountDue;
+      if (ids.contains(d.vehicleId) && !d.isRest && !d.isExcused) {
+        buckets[startOf(d.day)]
+          ?..expected += d.amountDue
+          ..collected += d.amountPaid;
+      }
     }
 
     final byDay = {for (final d in dues) (d.vehicleId, d.day): d};
@@ -432,6 +531,52 @@ class CollectionsReport {
       calendar: calendar,
     );
   }
+}
+
+/// Who to show for [vehicleId] in [period], newest first, and who drives it
+/// now. The same rule as the database's private.report_spells(): everyone who
+/// drove it in the period, the current driver when the period runs up to
+/// today, and anyone whose payment in the period counts for the bike. So the
+/// bike's money is always the sum of its drivers'.
+(List<ReportSpell>, String?) periodSpells(
+  String vehicleId,
+  List<Assignment> assignments,
+  ReportPeriod period,
+  List<ReportPayment> payments,
+  DateTime today,
+) {
+  final mine = assignments.where((a) => a.vehicleId == vehicleId).toList()
+    ..sort((a, b) => a.startDate.compareTo(b.startDate));
+  if (mine.isEmpty) return (const [], null);
+  final open = mine.where((a) => !a.ended).toList();
+  final current = open.where((a) => a.state == AssignmentState.current).firstOrNull ?? open.firstOrNull;
+  final paid = {
+    for (final p in payments)
+      if (p.vehicleId == vehicleId) p.assignmentId,
+  };
+  final spells = <ReportSpell>[];
+  for (final a in mine.reversed) {
+    final overlaps = !a.startDate.isAfter(period.to) && (a.endDate == null || !a.endDate!.isBefore(period.from));
+    final isCurrent = a.id == current?.id;
+    if (!overlaps && !(isCurrent && !period.to.isBefore(today)) && !paid.contains(a.id)) continue;
+    spells.add(
+      ReportSpell(
+        assignmentId: a.id,
+        driverId: a.driverId,
+        driverName: a.driverName,
+        startDate: a.startDate,
+        endDate: a.endDate,
+        shownFrom: overlaps ? (a.startDate.isAfter(period.from) ? a.startDate : period.from) : null,
+        shownTo: overlaps ? (a.endDate != null && a.endDate!.isBefore(period.to) ? a.endDate : period.to) : null,
+        state: isCurrent
+            ? SpellState.current
+            : a.ended
+            ? SpellState.former
+            : SpellState.upcoming,
+      ),
+    );
+  }
+  return (spells, current?.driverName);
 }
 
 // ---------------------------------------------------------------------------

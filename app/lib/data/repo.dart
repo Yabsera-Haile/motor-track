@@ -106,7 +106,7 @@ class Repo extends ChangeNotifier {
       'owner_report',
       params: {'p_from': isoDate(from), 'p_to': isoDate(to), 'p_grain': grain},
     );
-    return [for (final r in (rows as List? ?? const [])) PeriodRow.fromJson((r as Map).cast())];
+    return [for (final r in (rows as List? ?? const [])) PeriodRow.parse((r as Map).cast())];
   }
 
   /// Who owes, how much, since when, and what was paid back since [since].
@@ -115,15 +115,17 @@ class Repo extends ChangeNotifier {
     return [for (final r in (rows as List? ?? const [])) ArrearsRow.fromJson((r as Map).cast())];
   }
 
-  /// One bike's day outcomes (v_day_ledger), for the driver detail calendar.
-  Future<List<LedgerDay>> ledgerDays(String vehicleId, DateTime from, DateTime to) async {
-    final rows = await client
+  /// One bike's day outcomes (v_day_ledger), for the driver detail calendar:
+  /// only [assignmentId]'s days when given.
+  Future<List<LedgerDay>> ledgerDays(String vehicleId, DateTime from, DateTime to, {String? assignmentId}) async {
+    var q = client
         .from('v_day_ledger')
         .select('day, outcome, arrears_cleared_at')
         .eq('vehicle_id', vehicleId)
         .gte('day', isoDate(from))
-        .lte('day', isoDate(to))
-        .order('day');
+        .lte('day', isoDate(to));
+    if (assignmentId != null) q = q.eq('assignment_id', assignmentId);
+    final rows = await q.order('day');
     return [for (final r in rows) LedgerDay.fromJson(r)];
   }
 

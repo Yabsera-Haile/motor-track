@@ -8,6 +8,7 @@ import '../data/phone.dart';
 import '../data/repo.dart';
 import '../format.dart';
 import '../theme.dart';
+import 'day_squares.dart';
 import 'call_driver.dart';
 import 'driver_screen.dart';
 import 'driver_sheets.dart';
@@ -763,19 +764,18 @@ class _CalendarCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
-            const Wrap(
-              spacing: 14,
-              runSpacing: 8,
-              children: [
-                _Legend(DayCell.ok, 'On time'),
-                _Legend(DayCell.late, 'Paid late'),
-                _Legend(DayCell.part, 'Partly paid'),
-                _Legend(DayCell.miss, 'Missed'),
-                _Legend(DayCell.missPaid, 'Missed, paid later'),
-                _Legend(DayCell.rest, 'Rest day'),
-                _Legend(DayCell.excused, 'Excused'),
-                _Legend(DayCell.due, 'Due today'),
-              ],
+            const DayLegend(
+              shown: {
+                DayCell.ok,
+                DayCell.late,
+                DayCell.missPaid,
+                DayCell.miss,
+                DayCell.part,
+                DayCell.rest,
+                DayCell.excused,
+                DayCell.due,
+              },
+              labels: {DayCell.due: 'Due today'},
             ),
             const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider()),
             Row(
@@ -803,17 +803,6 @@ class _DayButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (bg, fg, border) = switch (cell) {
-      DayCell.ok => (Palette.ok, Colors.white, null),
-      DayCell.late => (Palette.late, Palette.ink, null),
-      DayCell.part => (Palette.warnBg, Palette.warn, Border.all(color: Palette.lateLine, width: 2)),
-      DayCell.miss => (Palette.missFill, Palette.bad, Border.all(color: Palette.missLine, width: 2)),
-      DayCell.missPaid => (Palette.surface, Palette.bad, Border.all(color: Palette.missLine, width: 2)),
-      DayCell.rest => (Palette.rest, Palette.ink2, null),
-      DayCell.excused => (Palette.excused, Palette.excusedInk, Border.all(color: Palette.excusedInk)),
-      DayCell.due => (Palette.surface, Palette.ink, Border.all(color: Palette.ink, width: 2)),
-      DayCell.none || DayCell.future => (Palette.surface, Palette.ink3, Border.all(color: Palette.control)),
-    };
     return Semantics(
       button: true,
       selected: selected,
@@ -824,63 +813,16 @@ class _DayButton extends StatelessWidget {
           child: Container(
             height: 40,
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: bg,
-              border: border,
-              borderRadius: BorderRadius.circular(9),
+            decoration: dayDecoration(cell, radius: 9, lineWidth: 2, numbered: true).copyWith(
               boxShadow: selected ? const [BoxShadow(color: Palette.blue, spreadRadius: 2.5)] : null,
             ),
             child: Text(
               '${day.day}',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: fg),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: dayLook(cell).number),
             ),
           ),
         ),
       ),
-    );
-  }
-}
-
-class _Legend extends StatelessWidget {
-  const _Legend(this.cell, this.text);
-  final DayCell cell;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      _MiniSquare(cell),
-      const SizedBox(width: 6),
-      Text(
-        text,
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Palette.ink2),
-      ),
-    ],
-  );
-}
-
-class _MiniSquare extends StatelessWidget {
-  const _MiniSquare(this.cell);
-  final DayCell cell;
-
-  @override
-  Widget build(BuildContext context) {
-    final (bg, border) = switch (cell) {
-      DayCell.ok => (Palette.ok, null),
-      DayCell.late => (Palette.late, null),
-      DayCell.part => (Palette.warnBg, Border.all(color: Palette.lateLine, width: 1.5)),
-      DayCell.miss => (Palette.missFill, Border.all(color: Palette.missLine, width: 1.5)),
-      DayCell.missPaid => (Palette.surface, Border.all(color: Palette.missLine, width: 1.5)),
-      DayCell.rest => (Palette.rest, null),
-      DayCell.excused => (Palette.excused, Border.all(color: Palette.excusedInk)),
-      DayCell.due => (Palette.surface, Border.all(color: Palette.ink, width: 1.5)),
-      DayCell.none || DayCell.future => (Palette.surface, Border.all(color: Palette.control)),
-    };
-    return Container(
-      width: 12,
-      height: 12,
-      decoration: BoxDecoration(color: bg, border: border, borderRadius: BorderRadius.circular(3)),
     );
   }
 }

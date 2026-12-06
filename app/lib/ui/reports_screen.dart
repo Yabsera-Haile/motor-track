@@ -3,12 +3,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../data/card_state.dart' show DayCell;
+import '../data/spells.dart' show calendarDriverLines;
 import '../data/history.dart' show dateOnlyLabel;
 import '../data/report.dart';
 import '../data/repo.dart';
 import '../format.dart';
 import '../theme.dart';
+import 'day_squares.dart';
+import 'report_card.dart';
 import 'payment_reports_screen.dart';
 import 'deposits_screen.dart' show DepositRow;
 import 'record_deposit_sheet.dart';
@@ -194,6 +196,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             dataPeriod,
             only: _only,
             owed: {for (final v in _repo.vehicles) v.id: _repo.today[v.id]?.overdue ?? 0},
+            assignments: _repo.assignments,
           );
     final deposits = data == null || dataPeriod == null ? null : DepositsReport.build(data, dataPeriod);
     final current = dataPeriod == _period;
@@ -367,7 +370,7 @@ class _CollectionsView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _KpiGrid([
-          _Kpi('Collected', rwf(r.collected), sub: 'RWF, of ${rwf(r.expected)} expected'),
+          _Kpi('Collected', rwf(r.collected), sub: 'RWF paid for these days, of ${rwf(r.expected)} owed'),
           _Kpi('Collection rate', rate == null ? '–' : '$rate%', bar: rate == null ? null : rate / 100),
           _Kpi('Days missed', '${r.missed}', sub: 'nothing paid by the Day missed time'),
           _Kpi('Paid late', '${r.late}', sub: 'after the deadline, before the Day missed time'),
@@ -531,6 +534,8 @@ class _ByVehicle extends StatelessWidget {
   );
 }
 
+/// A bike: collected against expected for the whole bike, and, when several
+/// drivers drove it in the period, a row for each with his own figures.
 class _VehicleBar extends StatelessWidget {
   const _VehicleBar({required this.row, required this.repo});
   final VehicleTotals row;
@@ -540,11 +545,15 @@ class _VehicleBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final v = row.vehicle;
     final rate = row.rate;
+    final today = kigaliToday();
     final open = repo.vehicleById(v.id) == null
         ? null
-        : () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute<void>(builder: (_) => VehicleDetailScreen(repo: repo, vehicleId: v.id)));
+        : () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => VehicleDetailScreen(repo: repo, vehicleId: v.id),
+            ),
+          );
+    final header = row.header;
     return InkWell(
       onTap: open,
       borderRadius: BorderRadius.circular(8),
@@ -553,24 +562,14 @@ class _VehicleBar extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(v.plate, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    v.isActive ? v.driverName : '${v.driverName} · switched off',
-                    style: const TextStyle(fontSize: 13, color: Palette.ink2),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Text(
-                  rate == null ? '–' : '$rate%',
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, fontFeatures: tabular),
-                ),
-              ],
+            SpellTitle(
+              header: header,
+              titleSize: 14,
+              switchedOff: !v.isActive && row.currentDriverName != null,
+              trailing: Text(
+                rate == null ? '–' : '$rate%',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, fontFeatures: tabular),
+              ),
             ),
             const SizedBox(height: 8),
             ClipRRect(
@@ -582,8 +581,36 @@ class _VehicleBar extends StatelessWidget {
                 color: Palette.ink,
               ),
             ),
-            const SizedBox(height: 6),
-            Text('${rwf(row.collected)} of ${rwf(row.expected)} RWF', style: _small),
+            if (row.expected > 0 || row.received > 0) ...[
+              const SizedBox(height: 6),
+              Text(
+                row.expected > 0
+                    ? '${rwf(row.collected)} of ${rwf(row.expected)} RWF'
+                    : 'Paid back ${rwf(row.received)} RWF in this period, for earlier days',
+                style: _small,
+              ),
+            ],
+            if (row.drivers.length >= 2) ...[
+              const SizedBox(height: 8),
+              for (final d in row.drivers)
+                SpellRow(
+                  spell: d.spell,
+                  today: today,
+                  figures: d.expected == 0 && d.collected == 0
+                      ? const []
+                      : [
+                          ('Collected', pctOrDash(d.rate), false),
+                          ('On time', pctOrDash(d.onTimePct), false),
+                          ('Late', pctOrDash(d.latePct), false),
+                          ('Missed', pctOrDash(d.missedPct), d.missed > 0),
+                        ],
+                  note: d.expected > 0
+                      ? '${rwf(d.collected)} of ${rwf(d.expected)} RWF'
+                      : d.received > 0
+                      ? 'Paid back ${rwf(d.received)} RWF in this period, for earlier days'
+                      : null,
+                ),
+            ],
           ],
         ),
       ),
@@ -594,18 +621,6 @@ class _VehicleBar extends StatelessWidget {
 class _Calendar extends StatelessWidget {
   const _Calendar({required this.report});
   final CollectionsReport report;
-
-  static const _legend = [
-    (DayCell.ok, 'On time'),
-    (DayCell.late, 'Paid late'),
-    (DayCell.part, 'Partly paid'),
-    (DayCell.miss, 'Missed'),
-    (DayCell.missPaid, 'Missed, paid later'),
-    (DayCell.due, 'Due, not yet paid'),
-    (DayCell.rest, 'Rest day'),
-    (DayCell.excused, 'Excused'),
-    (DayCell.none, 'Nothing due'),
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -640,27 +655,18 @@ class _Calendar extends StatelessWidget {
                       ],
                     ),
                   ),
+                  // Two or more drivers in the period: who drove when, one per line.
+                  if (row.drivers.length > 1) ...[
+                    const SizedBox(height: 4),
+                    for (final line in calendarDriverLines(row.drivers.map((d) => d.spell)))
+                      Text(line, style: const TextStyle(fontSize: 11, color: Palette.ink2)),
+                  ],
                 ],
               ),
           ],
         ),
         const SizedBox(height: 14),
-        Wrap(
-          spacing: 14,
-          runSpacing: 8,
-          children: [
-            for (final (cell, text) in _legend)
-              if (shown.contains(cell))
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DaySquare(cell: cell, size: 12),
-                    const SizedBox(width: 6),
-                    Text(text, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Palette.ink2)),
-                  ],
-                ),
-          ],
-        ),
+        DayLegend(shown: shown),
       ],
     );
   }
@@ -678,8 +684,19 @@ class _SummaryTable extends StatelessWidget {
       children: [
         const Padding(padding: EdgeInsets.fromLTRB(0, 10, 0, 8), child: Text('Summary', style: _title)),
         const _TableRow(['Vehicle', 'Collected', 'Rate', 'Missed', 'Late'], header: true),
-        for (final row in report.rows)
+        for (final row in report.rows) ...[
           _TableRow([row.vehicle.plate, rwf(row.collected), rate(row.rate), '${row.missed}', '${row.late}']),
+          // Several drivers in the period: each one's own figures under the bike.
+          if (row.drivers.length > 1)
+            for (final d in row.drivers)
+              _TableRow([
+                d.spell.isFormer ? '${d.spell.driverName} · former' : d.spell.driverName,
+                if (d.spell.hasDays)
+                  ...[rwf(d.collected), rate(d.rate), '${d.missed}', '${d.late}']
+                else
+                  ...['–', '–', '–', '–'],
+              ], driver: true),
+        ],
         if (report.rows.length > 1)
           _TableRow([
             'Total',
@@ -694,10 +711,13 @@ class _SummaryTable extends StatelessWidget {
 }
 
 class _TableRow extends StatelessWidget {
-  const _TableRow(this.cells, {this.header = false, this.bold = false});
+  const _TableRow(this.cells, {this.header = false, this.bold = false, this.driver = false});
   final List<String> cells;
   final bool header;
   final bool bold;
+
+  /// One driver's line under his bike: indented, smaller, no line above.
+  final bool driver;
 
   static const _flex = [27, 25, 14, 15, 12];
 
@@ -705,20 +725,24 @@ class _TableRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = header
         ? const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Palette.ink3)
+        : driver
+        ? const TextStyle(fontSize: 12, color: Palette.ink2, fontFeatures: tabular)
         : TextStyle(fontSize: 14, fontWeight: bold ? FontWeight.w700 : FontWeight.w400, fontFeatures: tabular);
     return Container(
-      padding: EdgeInsets.only(top: header ? 4 : 11, bottom: 11),
-      decoration: header ? null : const BoxDecoration(border: Border(top: BorderSide(color: Palette.divider))),
+      padding: EdgeInsets.only(top: header ? 4 : (driver ? 0 : 11), bottom: driver ? 9 : 11),
+      decoration: header || driver
+          ? null
+          : const BoxDecoration(border: Border(top: BorderSide(color: Palette.divider))),
       child: Row(
         children: [
           for (final (i, c) in cells.indexed)
             Expanded(
               flex: _flex[i],
               child: Text(
-                c,
+                i == 0 && driver ? '    $c' : c,
                 textAlign: i == 0 ? TextAlign.left : TextAlign.right,
                 overflow: TextOverflow.ellipsis,
-                style: i == 0 && !header ? style.copyWith(fontWeight: FontWeight.w600) : style,
+                style: i == 0 && !header && !driver ? style.copyWith(fontWeight: FontWeight.w600) : style,
               ),
             ),
         ],
