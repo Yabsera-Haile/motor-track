@@ -219,9 +219,12 @@ class DriverTotal {
 /// Drivers with no settled day yet come last.
 List<DriverTotal> rankDrivers(List<PeriodRow> rows) {
   final by = <String, List<PeriodRow>>{};
+  // A server that splits by driver leaves parts empty only for a period before the bike's
+  // first driver: nothing to rank. Only an older server (no parts at all) is ranked per bike.
+  final split = rows.any((r) => r.parts.isNotEmpty);
   for (final r in rows) {
     if (r.parts.isEmpty) {
-      (by[r.vehicleId] ??= []).add(r);
+      if (!split) (by[r.vehicleId] ??= []).add(r);
     } else {
       for (final p in r.parts) {
         (by[p.spell!.assignmentId] ??= []).add(p);

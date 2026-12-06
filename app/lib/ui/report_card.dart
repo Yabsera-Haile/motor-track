@@ -51,16 +51,22 @@ class SpellTitle extends StatelessWidget {
     children: [
       Row(
         children: [
-          Flexible(
-            child: Text(
-              '${header.title}${switchedOff ? ' (off)' : ''}',
-              style: TextStyle(fontSize: titleSize, fontWeight: FontWeight.w700),
-              overflow: TextOverflow.ellipsis,
+          // The title and its tag take what is left, so [trailing] always sits at the right edge.
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    '${header.title}${switchedOff ? ' (off)' : ''}',
+                    style: TextStyle(fontSize: titleSize, fontWeight: FontWeight.w700),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (header.tag != null) ...[const SizedBox(width: 8), SpellTag(header.tag!)],
+              ],
             ),
           ),
-          if (header.tag != null) ...[const SizedBox(width: 8), SpellTag(header.tag!)],
-          const Spacer(),
-          if (trailing != null) trailing!,
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ],
       ),
       if (header.line != null) ...[

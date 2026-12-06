@@ -580,8 +580,15 @@ class _VehicleBar extends StatelessWidget {
                 color: Palette.ink,
               ),
             ),
-            const SizedBox(height: 6),
-            Text('${rwf(row.collected)} of ${rwf(row.expected)} RWF', style: _small),
+            if (row.expected > 0 || row.received > 0) ...[
+              const SizedBox(height: 6),
+              Text(
+                row.expected > 0
+                    ? '${rwf(row.collected)} of ${rwf(row.expected)} RWF'
+                    : 'Paid back ${rwf(row.received)} RWF in this period, for earlier days',
+                style: _small,
+              ),
+            ],
             if (row.drivers.length >= 2) ...[
               const SizedBox(height: 8),
               for (final d in row.drivers)
@@ -697,8 +704,19 @@ class _SummaryTable extends StatelessWidget {
       children: [
         const Padding(padding: EdgeInsets.fromLTRB(0, 10, 0, 8), child: Text('Summary', style: _title)),
         const _TableRow(['Vehicle', 'Collected', 'Rate', 'Missed', 'Late'], header: true),
-        for (final row in report.rows)
+        for (final row in report.rows) ...[
           _TableRow([row.vehicle.plate, rwf(row.collected), rate(row.rate), '${row.missed}', '${row.late}']),
+          // Several drivers in the period: each one's own figures under the bike.
+          if (row.drivers.length > 1)
+            for (final d in row.drivers)
+              _TableRow([
+                d.spell.isFormer ? '${d.spell.driverName} · former' : d.spell.driverName,
+                if (d.spell.hasDays)
+                  ...[rwf(d.collected), rate(d.rate), '${d.missed}', '${d.late}']
+                else
+                  ...['–', '–', '–', '–'],
+              ], driver: true),
+        ],
         if (report.rows.length > 1)
           _TableRow([
             'Total',
@@ -713,10 +731,13 @@ class _SummaryTable extends StatelessWidget {
 }
 
 class _TableRow extends StatelessWidget {
-  const _TableRow(this.cells, {this.header = false, this.bold = false});
+  const _TableRow(this.cells, {this.header = false, this.bold = false, this.driver = false});
   final List<String> cells;
   final bool header;
   final bool bold;
+
+  /// One driver's line under his bike: indented, smaller, no line above.
+  final bool driver;
 
   static const _flex = [27, 25, 14, 15, 12];
 
@@ -724,20 +745,24 @@ class _TableRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = header
         ? const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Palette.ink3)
+        : driver
+        ? const TextStyle(fontSize: 12, color: Palette.ink2, fontFeatures: tabular)
         : TextStyle(fontSize: 14, fontWeight: bold ? FontWeight.w700 : FontWeight.w400, fontFeatures: tabular);
     return Container(
-      padding: EdgeInsets.only(top: header ? 4 : 11, bottom: 11),
-      decoration: header ? null : const BoxDecoration(border: Border(top: BorderSide(color: Palette.divider))),
+      padding: EdgeInsets.only(top: header ? 4 : (driver ? 0 : 11), bottom: driver ? 9 : 11),
+      decoration: header || driver
+          ? null
+          : const BoxDecoration(border: Border(top: BorderSide(color: Palette.divider))),
       child: Row(
         children: [
           for (final (i, c) in cells.indexed)
             Expanded(
               flex: _flex[i],
               child: Text(
-                c,
+                i == 0 && driver ? '    $c' : c,
                 textAlign: i == 0 ? TextAlign.left : TextAlign.right,
                 overflow: TextOverflow.ellipsis,
-                style: i == 0 && !header ? style.copyWith(fontWeight: FontWeight.w600) : style,
+                style: i == 0 && !header && !driver ? style.copyWith(fontWeight: FontWeight.w600) : style,
               ),
             ),
         ],

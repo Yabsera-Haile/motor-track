@@ -409,7 +409,14 @@ class CollectionsReport {
     final dues = data.dues.where((d) => period.contains(d.day)).toList();
     final payments = data.payments.where((p) => period.contains(p.day)).toList();
 
-    final present = {for (final d in dues) d.vehicleId, for (final p in payments) p.vehicleId};
+    final present = {
+      for (final d in dues) d.vehicleId,
+      for (final p in payments) p.vehicleId,
+      // As the server's reports: a bike whose first driver started by the period's end, even if
+      // its start date (the current driver's) is later, e.g. between two drivers.
+      for (final a in assignments)
+        if (!a.startDate.isAfter(period.to)) a.vehicleId,
+    };
     // Active ones first, then switched off; by plate.
     final vehicles = data.vehicles.where((v) => present.contains(v.id) || !v.startDate.isAfter(period.to)).toList()
       ..sort((a, b) => a.isActive != b.isActive ? (a.isActive ? -1 : 1) : a.plate.compareTo(b.plate));

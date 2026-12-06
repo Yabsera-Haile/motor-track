@@ -78,7 +78,7 @@ ReportData data() {
   }
   return ReportData(
     vehicles: [
-      ReportVehicle(id: 'v1', plate: 'TD 912 S', driverName: 'Alice', startDate: DateTime(2026, 10, 27)),
+      ReportVehicle(id: 'v1', plate: 'TD 912 S', driverName: 'Alice', startDate: DateTime(2026, 12, 7)),
       ReportVehicle(id: 'v2', plate: 'TD 500 A', driverName: 'Eric', startDate: DateTime(2026, 10, 1)),
     ],
     dues: dues,
@@ -167,6 +167,12 @@ void main() {
       expect(bike.collected, 0, reason: 'no days were owed in December yet');
       expect(bike.received, 6000);
       expect(bike.drivers.fold(0, (t, x) => t + x.received), 6000);
+    });
+
+    test('between two drivers the bike stays listed, with the next driver who has no days yet', () {
+      final r = build(ReportPeriod.custom(DateTime(2026, 12, 1), today, today));
+      final bike = r.rows.firstWhere((r) => r.vehicle.id == 'v1');
+      expect(bike.drivers.map((x) => x.spell.datesText(today)), ['Starts 7 Dec · no days yet']);
     });
 
     test('an unpaid day keeps the bike and the driver under 100%, even with money sent for earlier days', () {
@@ -395,6 +401,43 @@ void main() {
         ('Alice', 'current', null),
       ]);
       expect(ranked.first.assignmentId, 'a-didier');
+    });
+
+    test('a week before the bike had a driver adds no empty row', () {
+      final rows = [
+        PeriodRow.parse({
+          'vehicle_id': 'v1',
+          'plate': 'TD 912 S',
+          'driver_name': 'Alice',
+          'period_start': '2026-10-19',
+          'period_end': '2026-10-25',
+          'parts': <Map<String, dynamic>>[],
+        }),
+        PeriodRow.parse({
+          'vehicle_id': 'v1',
+          'plate': 'TD 912 S',
+          'driver_name': 'Didier',
+          'period_start': '2026-11-23',
+          'period_end': '2026-11-29',
+          'on_time': 6,
+          'parts': [part('a-didier', 'Didier', 'former', onTime: 6)],
+        }),
+      ];
+      expect(rankDrivers(rows).map((d) => d.driverName), ['Didier']);
+    });
+
+    test('an older server (no parts at all) is still ranked per bike', () {
+      final rows = [
+        PeriodRow.parse({
+          'vehicle_id': 'v1',
+          'plate': 'TD 912 S',
+          'driver_name': 'Didier',
+          'period_start': '2026-11-23',
+          'period_end': '2026-11-29',
+          'on_time': 6,
+        }),
+      ];
+      expect(rankDrivers(rows).map((d) => d.driverName), ['Didier']);
     });
   });
 }
