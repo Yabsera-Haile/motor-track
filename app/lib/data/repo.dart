@@ -7,6 +7,7 @@ import '../format.dart';
 import '../prefs.dart';
 import '../push/push_service.dart';
 import '../reader/reader_service.dart';
+import 'day_payments.dart';
 import 'excuses.dart';
 import 'history.dart';
 import 'manager_repo.dart';
@@ -535,6 +536,22 @@ class Repo extends ChangeNotifier {
         .order('paid_at', ascending: false)
         .limit(100);
     return rows.map(PaymentRow.fromRow).toList();
+  }
+
+  /// Every payment received on the Kigali [day] (the Payments page), with the
+  /// days it paid. Payments on deleted bikes are dropped by the page, as Home does.
+  Future<List<DayPayment>> paymentsOnDay(DateTime day) async {
+    // Kigali midnight is 22:00 UTC the day before.
+    final from = DateTime.utc(day.year, day.month, day.day).subtract(const Duration(hours: 2));
+    final rows = await client
+        .from('payments')
+        .select(DayPayment.columns)
+        .isFilter('deleted_at', null)
+        .gte('paid_at', from.toIso8601String())
+        .lt('paid_at', from.add(const Duration(days: 1)).toIso8601String())
+        .order('paid_at', ascending: false)
+        .limit(1000);
+    return rows.map(DayPayment.fromRow).toList();
   }
 
   /// "Count for an earlier bike": the payment pays that assignment's unpaid

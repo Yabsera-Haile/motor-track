@@ -208,7 +208,8 @@ class TodaySummary {
     for (final v in vehicles) {
       final t = today[v.id];
       if (t == null) continue;
-      collected += t.sentToday;
+      // Everything received today on the bike, a former driver's money too (= the Payments page).
+      collected += t.receivedToday;
       if (!v.isActive || t.currentKind != 'due' || t.currentDueDate != day) continue;
       expected += t.currentDue;
       switch (describeCard(v, t, deadline: deadline, today: day).kind) {

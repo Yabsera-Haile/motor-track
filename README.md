@@ -88,7 +88,8 @@ There is no password or account. The team code is the key, so share it only with
 
 <img src="docs/screenshots/03-home.png" width="260" align="right" alt="Home screen">
 
-- **Collected today**: money received today against what is expected, with a bar showing how many bikes have paid, paid part, or not paid yet. Below it is today's deadline and whether the MoMo phone (the Reader) is working.
+- **Collected today**: money received today against what is expected, with a bar showing how many bikes have paid, paid part, or not paid yet. Below it is today's deadline and whether the MoMo phone (the Reader) is working. The amount is every payment received today, whichever days it paid and whoever sent it (a former driver paying back old days too).
+- **Tap Collected today** to see those payments. The top line is the same amount, split into money for today's days, for earlier days, and extra kept as credit. Each row shows the time, bike, driver ("former" if he no longer drives it), amount, MoMo or Cash, who holds it, the FT Id and what it paid, e.g. "Paid Tue 24 Nov (arrears)". A payment that came after midnight but before the Day missed time is listed on the day it came and marked "for" the day before. **‹ ›** go to earlier days. Tap a row to open it on the bike's page. If M-Money messages are waiting in Needs review, a line at the top says so (on the Reader phone, tap it to check them).
 - **Bell** (top right): the [alerts](#7-alerts-and-messaging-a-driver). The red number is how many are new.
 - **Search** by driver name, plate, MoMo name or phone number.
 - **Filters**: All, Not paid, Paid, Inactive.

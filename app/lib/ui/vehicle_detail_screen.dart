@@ -19,9 +19,12 @@ import 'record_payment_sheet.dart';
 import 'vehicle_form_screen.dart';
 
 class VehicleDetailScreen extends StatefulWidget {
-  const VehicleDetailScreen({super.key, required this.repo, required this.vehicleId});
+  const VehicleDetailScreen({super.key, required this.repo, required this.vehicleId, this.highlightPaymentId});
   final Repo repo;
   final String vehicleId;
+
+  /// Opened from the Payments page: scroll to this payment and light it up for a moment.
+  final String? highlightPaymentId;
 
   @override
   State<VehicleDetailScreen> createState() => _VehicleDetailScreenState();
@@ -31,8 +34,34 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
   late Future<VehicleHistory> _history;
   late List<DateTime> _days;
   DateTime? _selected;
+  final _scroll = ScrollController();
+  final _highlightKey = GlobalKey();
+  late String? _highlight = widget.highlightPaymentId;
+  bool _scrolled = false;
 
   Repo get repo => widget.repo;
+
+  /// Once the payments are on screen: bring the highlighted one into view, then let it fade.
+  void _scrollToHighlight([int tries = 0]) {
+    if (_scrolled || _highlight == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _highlightKey.currentContext;
+      if (ctx == null) {
+        // Far down the list and not built yet: jump to the end, then look again.
+        if (tries < 5 && _scroll.hasClients) {
+          _scroll.jumpTo(_scroll.position.maxScrollExtent);
+          _scrollToHighlight(tries + 1);
+        }
+        return;
+      }
+      _scrolled = true;
+      Scrollable.ensureVisible(ctx, alignment: 0.3, duration: const Duration(milliseconds: 300));
+      Future<void>.delayed(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _highlight = null);
+      });
+    });
+  }
 
   @override
   void initState() {
@@ -45,6 +74,7 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
   @override
   void dispose() {
     repo.removeListener(_reload);
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -348,6 +378,7 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
             await _history;
           },
           child: ListView(
+            controller: _scroll,
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
             children: [
               _Header(
@@ -393,6 +424,7 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
                     );
                   }
                   final selected = _selected ?? today;
+                  if (_highlight != null) _scrollToHighlight();
                   return Column(
                     children: [
                       _CalendarCard(
@@ -421,6 +453,8 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
                         onAutomatic: (p) => _savePaymentDay(p, null),
                         onEarlierBike: _pickEarlierBike,
                         showDriver: timeline.length > 1,
+                        highlightId: _highlight,
+                        highlightKey: _highlightKey,
                       ),
                     ],
                   );
@@ -813,9 +847,12 @@ class _DayButton extends StatelessWidget {
           child: Container(
             height: 40,
             alignment: Alignment.center,
-            decoration: dayDecoration(cell, radius: 9, lineWidth: 2, numbered: true).copyWith(
-              boxShadow: selected ? const [BoxShadow(color: Palette.blue, spreadRadius: 2.5)] : null,
-            ),
+            decoration: dayDecoration(
+              cell,
+              radius: 9,
+              lineWidth: 2,
+              numbered: true,
+            ).copyWith(boxShadow: selected ? const [BoxShadow(color: Palette.blue, spreadRadius: 2.5)] : null),
             child: Text(
               '${day.day}',
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: dayLook(cell).number),
@@ -858,6 +895,8 @@ class _PaymentsCard extends StatelessWidget {
     required this.onAutomatic,
     required this.onEarlierBike,
     this.showDriver = false,
+    this.highlightId,
+    this.highlightKey,
   });
   final List<PaymentRow> payments;
   final Repo repo;
@@ -869,6 +908,10 @@ class _PaymentsCard extends StatelessWidget {
 
   /// The bike had more than one driver: say whose each payment is.
   final bool showDriver;
+
+  /// The payment opened from the Payments page, shown lit up; [highlightKey] finds it to scroll to.
+  final String? highlightId;
+  final GlobalKey? highlightKey;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -885,15 +928,23 @@ class _PaymentsCard extends StatelessWidget {
             ),
           for (final (i, p) in payments.indexed) ...[
             if (i > 0) const Padding(padding: EdgeInsets.only(right: 12), child: Divider()),
-            _PaymentRowTile(
-              payment: p,
-              repo: repo,
-              onRemove: () => onRemove(p),
-              onPickDay: () => onPickDay(p),
-              onForArrears: () => onForArrears(p),
-              onAutomatic: () => onAutomatic(p),
-              onEarlierBike: () => onEarlierBike(p),
-              showDriver: showDriver,
+            AnimatedContainer(
+              key: p.id == highlightId ? highlightKey : null,
+              duration: const Duration(milliseconds: 600),
+              decoration: BoxDecoration(
+                color: p.id == highlightId ? Palette.warnBg : Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: _PaymentRowTile(
+                payment: p,
+                repo: repo,
+                onRemove: () => onRemove(p),
+                onPickDay: () => onPickDay(p),
+                onForArrears: () => onForArrears(p),
+                onAutomatic: () => onAutomatic(p),
+                onEarlierBike: () => onEarlierBike(p),
+                showDriver: showDriver,
+              ),
             ),
           ],
         ],
