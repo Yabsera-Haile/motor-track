@@ -101,14 +101,21 @@ class VehicleToday {
     this.assignmentId,
     this.driverId,
     this.driverName,
-  });
+    int? receivedToday,
+  }) : receivedToday = receivedToday ?? sentToday;
 
   final String vehicleId;
   final String? currentKind;
   final DateTime? currentDueDate;
   final int currentDue;
   final int currentPaid;
+
+  /// The current driver's payments received today (Kigali date).
   final int sentToday;
+
+  /// Every payment received on this bike today, from any driver (0.12.3):
+  /// Home's "Collected today" and the Payments page. Older servers: [sentToday].
+  final int receivedToday;
   final int overdue;
   final DateTime? oldestUnpaid;
   final int credit;
@@ -140,6 +147,7 @@ class VehicleToday {
     assignmentId: r['assignment_id'] as String?,
     driverId: r['driver_id'] as String?,
     driverName: r['driver_name'] as String?,
+    receivedToday: r['received_today'] as int?,
   );
 }
 

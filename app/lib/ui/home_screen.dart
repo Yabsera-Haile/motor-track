@@ -11,6 +11,7 @@ import '../reader/reader_service.dart';
 import '../theme.dart';
 import 'alerts_screen.dart';
 import 'call_driver.dart';
+import 'day_payments_screen.dart';
 import 'driver_screen.dart';
 import 'message_driver_sheet.dart';
 import 'reader_setup_screen.dart';
@@ -105,6 +106,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 _SummaryCard(
                   summary: summary,
                   deadline: deadline,
+                  onOpen: () => Navigator.of(
+                    context,
+                  ).push(MaterialPageRoute<void>(builder: (_) => DayPaymentsScreen(repo: repo))),
                   // Managers never get this screen (they have their own Home); the Reader line is the team's.
                   readers: readerEntries(
                     repo.devices,
@@ -275,10 +279,13 @@ class _Header extends StatelessWidget {
 }
 
 class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({required this.summary, required this.deadline, required this.readers});
+  const _SummaryCard({required this.summary, required this.deadline, required this.readers, required this.onOpen});
   final TodaySummary summary;
   final String deadline;
   final List<ReaderEntry> readers;
+
+  /// Opens the Payments page (the day's payments behind "Collected today").
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -294,111 +301,125 @@ class _SummaryCard extends StatelessWidget {
         : Palette.ok;
 
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SectionLabel('Collected today'),
-            const SizedBox(height: 6),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(
-                  rwf(s.collected),
-                  style: const TextStyle(
-                    fontSize: 36,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.5,
-                    fontFeatures: tabular,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  SectionLabel('Collected today'),
+                  Spacer(),
+                  Text(
+                    'Payments',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Palette.ink2),
                   ),
-                ),
-                const SizedBox(width: 6),
-                const Text('RWF', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                const Spacer(),
-                Text(
-                  'of ${rwf(s.expected)} expected',
-                  style: const TextStyle(fontSize: 14, color: Palette.ink2, fontFeatures: tabular),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: SizedBox(
-                height: 8,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (paidFlex > 0)
-                      Expanded(
-                        flex: paidFlex,
-                        child: const ColoredBox(color: Palette.ok),
-                      ),
-                    if (partFlex > 0)
-                      Expanded(
-                        flex: partFlex,
-                        child: const ColoredBox(color: Palette.late),
-                      ),
-                    if (restFlex > 0)
-                      Expanded(
-                        flex: restFlex,
-                        child: const ColoredBox(color: Palette.divider),
-                      ),
-                  ],
+                  Icon(Icons.chevron_right, size: 18, color: Palette.ink2),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    rwf(s.collected),
+                    style: const TextStyle(
+                      fontSize: 36,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.5,
+                      fontFeatures: tabular,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Text('RWF', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                  const Spacer(),
+                  Text(
+                    'of ${rwf(s.expected)} expected',
+                    style: const TextStyle(fontSize: 14, color: Palette.ink2, fontFeatures: tabular),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: SizedBox(
+                  height: 8,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (paidFlex > 0)
+                        Expanded(
+                          flex: paidFlex,
+                          child: const ColoredBox(color: Palette.ok),
+                        ),
+                      if (partFlex > 0)
+                        Expanded(
+                          flex: partFlex,
+                          child: const ColoredBox(color: Palette.late),
+                        ),
+                      if (restFlex > 0)
+                        Expanded(
+                          flex: restFlex,
+                          child: const ColoredBox(color: Palette.divider),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 16,
-              runSpacing: 6,
-              children: [
-                _Legend(cell: DayCell.ok, text: '${s.paidCount} paid'),
-                _Legend(cell: DayCell.late, text: '${s.partialCount} partial'),
-                _Legend(cell: DayCell.none, text: '${s.notYetCount} not yet'),
-              ],
-            ),
-            const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider()),
-            Row(
-              children: [
-                const Icon(Icons.schedule, size: 16, color: Palette.ink2),
-                const SizedBox(width: 6),
-                Text('Deadline $deadline', style: const TextStyle(fontSize: 13, color: Palette.ink2)),
-                const Spacer(),
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text.rich(
-                    TextSpan(
-                      style: const TextStyle(fontSize: 13, color: Palette.ink2),
-                      children: readers.isEmpty
-                          ? const [TextSpan(text: 'No Reader set up')]
-                          : [
-                              TextSpan(text: readers.length == 1 ? 'Reader: ' : 'Readers: '),
-                              for (final (i, r) in readers.indexed) ...[
-                                if (i > 0) const TextSpan(text: ' · '),
-                                TextSpan(
-                                  text: '${r.name} ${r.ago}',
-                                  style: r.quiet
-                                      ? const TextStyle(color: Palette.bad, fontWeight: FontWeight.w600)
-                                      : null,
-                                ),
-                              ],
-                            ],
-                    ),
-                    semanticsLabel: readerLineText(readers),
-                    overflow: TextOverflow.ellipsis,
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 16,
+                runSpacing: 6,
+                children: [
+                  _Legend(cell: DayCell.ok, text: '${s.paidCount} paid'),
+                  _Legend(cell: DayCell.late, text: '${s.partialCount} partial'),
+                  _Legend(cell: DayCell.none, text: '${s.notYetCount} not yet'),
+                ],
+              ),
+              const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider()),
+              Row(
+                children: [
+                  const Icon(Icons.schedule, size: 16, color: Palette.ink2),
+                  const SizedBox(width: 6),
+                  Text('Deadline $deadline', style: const TextStyle(fontSize: 13, color: Palette.ink2)),
+                  const Spacer(),
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
                   ),
-                ),
-              ],
-            ),
-          ],
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text.rich(
+                      TextSpan(
+                        style: const TextStyle(fontSize: 13, color: Palette.ink2),
+                        children: readers.isEmpty
+                            ? const [TextSpan(text: 'No Reader set up')]
+                            : [
+                                TextSpan(text: readers.length == 1 ? 'Reader: ' : 'Readers: '),
+                                for (final (i, r) in readers.indexed) ...[
+                                  if (i > 0) const TextSpan(text: ' · '),
+                                  TextSpan(
+                                    text: '${r.name} ${r.ago}',
+                                    style: r.quiet
+                                        ? const TextStyle(color: Palette.bad, fontWeight: FontWeight.w600)
+                                        : null,
+                                  ),
+                                ],
+                              ],
+                      ),
+                      semanticsLabel: readerLineText(readers),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
