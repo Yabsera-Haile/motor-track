@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+# Keeps real names, phones, plates and FT Ids out of commit messages.
+exec "$(dirname "$0")/_run_check" --message "$1"

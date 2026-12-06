@@ -612,3 +612,12 @@ npx supabase@3.0.0 db push --remote
 ### Keep out of git
 
 This repository is public. Never commit secrets (the Firebase service-account JSON, signing keys, `google-services.json`, `env/*.json` other than `example.json`, the database password or the secret key) or real data (driver names, phone numbers, SMS, balances or transaction IDs). The publishable key is designed to ship inside the app; on its own it opens nothing without the team code.
+
+**The real-names check.** Git hooks in `.githooks/` look for the team's real names, MoMo names, phone numbers, plates and FT Ids before anything is committed or pushed: in every added line of every file (code, comments, tests, SQL, docs), in file names and in commit messages, and again for each commit on `git push`. Turn them on once per clone and make the list they look for (read-only, from the live database):
+
+```bash
+git config core.hooksPath .githooks
+tools/make_real_names.sh        # again now and then, so new drivers are covered
+```
+
+The list is real data, so it is kept in `.git/info/real-names` and never committed. A common first name that the made-up test data also uses can be let through on its own with an `allow` line there; the person's full name is still caught. Before opening a pull request, check its text too: `gh pr view --json title,body -q '.title + "\n" + .body' | python tools/check_real_names.py --text` (or pipe the text in before creating it). `python tools/check_real_names.py --tree` checks every file as it is now. Without access to the live data, create the list file empty; the hooks then pass.

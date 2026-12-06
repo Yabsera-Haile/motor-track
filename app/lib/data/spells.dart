@@ -88,7 +88,7 @@ class ReportSpell {
       ? 'Starts ${dayMonth(startDate)}'
       : 'Since ${dayMonth(startDate)}';
 
-  /// "Drove 27 Oct – 29 Nov": his whole time on the bike (for a former driver).
+  /// "Drove 2 Nov – 28 Nov": his whole time on the bike (for a former driver).
   String get droveText => 'Drove ${dayRange(startDate, endDate ?? startDate)}';
 
   factory ReportSpell.fromJson(Map<String, dynamic> j) => ReportSpell(
@@ -133,7 +133,7 @@ class SpellHeader {
   /// "former" next to the title, for one driver who has left.
   final String? tag;
 
-  /// "Drove 27 Oct – 29 Nov · now Jean", "2 drivers in this period", "No driver now".
+  /// "Drove 2 Nov – 28 Nov · now Alice", "2 drivers in this period", "No driver now".
   final String? line;
 
   /// A former driver listed only for what he still owes isn't one of the period's drivers here.
