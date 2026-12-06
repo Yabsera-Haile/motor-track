@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/card_state.dart';
 import '../data/history.dart' show calendarDays;
 import '../data/manager.dart';
+import '../data/spells.dart' show stillOwesText;
 import '../data/messages.dart' show smsUri;
 import '../data/models.dart' show DueStatus;
 import '../data/manager_repo.dart';
@@ -674,7 +675,7 @@ class _ReportCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final today = kigaliToday();
     final spells = [for (final d in row.drivers) d.spell];
-    final several = row.drivers.length >= 2;
+    final several = row.mainDrivers.length >= 2;
     final top = row.topRates;
     final shades = spellShades(spells);
     return Card(
@@ -697,9 +698,9 @@ class _ReportCard extends StatelessWidget {
                       _Pct('Missed', top.missedPct, bad: true),
                     ],
             ),
+            if (several || row.owing.isNotEmpty) const SizedBox(height: 8),
             if (several) ...[
-              const SizedBox(height: 8),
-              for (final d in row.drivers)
+              for (final d in row.mainDrivers)
                 SpellRow(
                   spell: d.spell,
                   today: today,
@@ -715,6 +716,9 @@ class _ReportCard extends StatelessWidget {
                   note: d.paybackOnly ? 'Paid in this period for earlier days' : null,
                 ),
             ],
+            // A former driver who still owed at the period's end: days only, never amounts.
+            for (final d in row.owing)
+              SpellRow(spell: d.spell, today: today, figures: const [], note: stillOwesText(d.spell, amounts: false, capital: true)),
             if (row.weekly.length > 1) ...[
               const SizedBox(height: 12),
               StackedWeekBars(weeks: row.weekly, spells: spells),

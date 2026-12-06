@@ -32,6 +32,10 @@ class ReportSpell {
     this.endDate,
     this.shownFrom,
     this.shownTo,
+    this.owesOnly = false,
+    this.owesDays = 0,
+    this.owesOldest,
+    this.owesAmount,
   });
 
   final String assignmentId;
@@ -48,6 +52,16 @@ class ReportSpell {
   final DateTime? shownTo;
   final SpellState state;
 
+  /// A former driver listed only because he still owed at the period's end
+  /// (no days and no money in it).
+  final bool owesOnly;
+
+  /// What he owed at the period's end: days, the oldest, and the amount
+  /// (null for managers, who never see amounts).
+  final int owesDays;
+  final DateTime? owesOldest;
+  final int? owesAmount;
+
   bool get hasDays => shownFrom != null;
   bool get isCurrent => state == SpellState.current;
   bool get isFormer => state == SpellState.former;
@@ -62,6 +76,7 @@ class ReportSpell {
   /// His dates on a driver row: clipped to the period, or why he has no days in it.
   String datesText(DateTime today) {
     if (shownFrom != null) return dayRange(shownFrom!, shownTo!);
+    if (owesOnly) return droveText;
     if (startDate.isAfter(today)) return 'Starts ${dayMonth(startDate)} · no days yet';
     return 'No days in this period';
   }
@@ -85,7 +100,26 @@ class ReportSpell {
     shownFrom: j['shown_from'] == null ? null : parseDate(j['shown_from'] as String),
     shownTo: j['shown_to'] == null ? null : parseDate(j['shown_to'] as String),
     state: spellStateFromDb(j['state'] as String?),
+    owesOnly: j['owes_only'] as bool? ?? false,
+    owesDays: (j['owes_days'] as num?)?.toInt() ?? 0,
+    owesOldest: j['owes_oldest'] == null ? null : parseDate(j['owes_oldest'] as String),
+    owesAmount: (j['owes_amount'] as num?)?.toInt(),
   );
+}
+
+/// "still owes 6,000 RWF · 1 day (Tue 24 Nov)", or for managers ([amounts]
+/// false) "still owes 1 day (Tue 24 Nov)"; several days: "3 days (since Tue 24 Nov)".
+/// Null when he owed nothing. [capital]: it starts a line ("Still owes …").
+String? stillOwesText(ReportSpell s, {required bool amounts, bool capital = false}) {
+  if (s.owesDays <= 0) return null;
+  final when = s.owesOldest == null
+      ? ''
+      : s.owesDays == 1
+      ? ' (${shortDate(s.owesOldest!)})'
+      : ' (since ${shortDate(s.owesOldest!)})';
+  final days = '${s.owesDays} ${s.owesDays == 1 ? 'day' : 'days'}$when';
+  final owes = capital ? 'Still owes' : 'still owes';
+  return amounts && s.owesAmount != null ? '$owes ${rwf(s.owesAmount!)} RWF · $days' : '$owes $days';
 }
 
 /// The top of a bike's card in a report. [spells] are the drivers in the
@@ -102,7 +136,12 @@ class SpellHeader {
   /// "Drove 27 Oct – 29 Nov · now Jean", "2 drivers in this period", "No driver now".
   final String? line;
 
-  factory SpellHeader.of(String plate, List<ReportSpell> spells, String? currentDriver) {
+  /// A former driver listed only for what he still owes isn't one of the period's drivers here.
+  factory SpellHeader.of(String plate, List<ReportSpell> all, String? currentDriver) {
+    final spells = [
+      for (final s in all)
+        if (!s.owesOnly) s,
+    ];
     final now = currentDriver == null || currentDriver.isEmpty ? 'No driver now' : 'now $currentDriver';
     if (spells.length >= 2) return SpellHeader(title: plate, line: '${spells.length} drivers in this period');
     if (spells.isEmpty) {
@@ -124,8 +163,10 @@ class SpellHeader {
 }
 
 /// Under a bike's calendar squares when several drivers drove it in the period,
-/// oldest first: ["Gerard until 29 Nov", "Jean from 7 Dec"].
+/// oldest first: ["Didier until 29 Nov", "Alice from 7 Dec"].
 List<String> calendarDriverLines(Iterable<ReportSpell> spells) => [
-  for (final s in spells.toList()..sort((a, b) => a.startDate.compareTo(b.startDate)))
-    s.endDate != null ? '${s.driverName} until ${dayMonth(s.endDate!)}' : '${s.driverName} from ${dayMonth(s.startDate)}',
+  for (final s in spells.where((s) => !s.owesOnly).toList()..sort((a, b) => a.startDate.compareTo(b.startDate)))
+    s.endDate != null
+        ? '${s.driverName} until ${dayMonth(s.endDate!)}'
+        : '${s.driverName} from ${dayMonth(s.startDate)}',
 ];

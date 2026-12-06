@@ -211,6 +211,13 @@ class DriverTotal {
   int get postponedDays => _sum((r) => r.postponedDays);
   int get forgivenAmount => _sum((r) => r.forgivenAmount);
 
+  /// His spell in the last period he's listed in: what he still owed at its end.
+  ReportSpell? get lastSpell => (rows.toList()..sort((a, b) => a.start.compareTo(b.start))).last.spell;
+
+  /// "still owes 6,000 RWF · 1 day (Tue 24 Nov)" for a former driver who owed at the end of the range.
+  String? get stillOwes =>
+      spell?.isFormer == true && lastSpell != null ? stillOwesText(lastSpell!, amounts: true) : null;
+
   /// The streak at the end of the range (the last period's).
   int get onTimeStreak => (rows.toList()..sort((a, b) => a.start.compareTo(b.start))).last.onTimeStreak;
 }
@@ -247,11 +254,23 @@ typedef RankingSections = ({List<DriverTotal> ranked, List<DriverTotal> noDays, 
 
 RankingSections rankingSections(List<PeriodRow> rows) {
   final all = rankDrivers(rows);
-  final current = [for (final d in all) if (d.spell?.isFormer != true) d];
+  final current = [
+    for (final d in all)
+      if (d.spell?.isFormer != true) d,
+  ];
   return (
-    ranked: [for (final d in current) if (d.settled > 0) d],
-    noDays: [for (final d in current) if (d.settled == 0) d],
-    former: [for (final d in all) if (d.spell?.isFormer == true) d],
+    ranked: [
+      for (final d in current)
+        if (d.settled > 0) d,
+    ],
+    noDays: [
+      for (final d in current)
+        if (d.settled == 0) d,
+    ],
+    former: [
+      for (final d in all)
+        if (d.spell?.isFormer == true) d,
+    ],
   );
 }
 

@@ -360,6 +360,16 @@ class ManagerReportRow {
   /// Each driver in the period, newest first.
   final List<ManagerReportDriver> drivers;
 
+  /// The period's drivers, and former drivers listed only for the days they still owe.
+  List<ManagerReportDriver> get mainDrivers => [
+    for (final d in drivers)
+      if (!d.spell.owesOnly) d,
+  ];
+  List<ManagerReportDriver> get owing => [
+    for (final d in drivers)
+      if (d.spell.owesOnly) d,
+  ];
+
   /// No driver rows: an older server (its label as before), or nobody drove it.
   SpellHeader get header => drivers.isEmpty
       ? SpellHeader(
@@ -369,8 +379,8 @@ class ManagerReportRow {
       : SpellHeader.of(plate, [for (final d in drivers) d.spell], currentDriverName);
 
   /// The rates to show at the top: the single driver's own, or the bike's.
-  ManagerRates get topRates => drivers.length == 1
-      ? drivers.single.rates
+  ManagerRates get topRates => mainDrivers.length == 1
+      ? mainDrivers.single.rates
       : ManagerRates(onTimePct: onTimePct, latePct: latePct, missedPct: missedPct, collectionPct: collectionPct);
 
   factory ManagerReportRow.fromJson(Map<String, dynamic> j) => ManagerReportRow(

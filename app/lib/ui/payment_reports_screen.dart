@@ -251,6 +251,7 @@ class _DriverCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final noDays = d.settled == 0;
+    final owes = d.stillOwes == null ? '' : ' · ${d.stillOwes}';
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: ListTile(
@@ -271,11 +272,16 @@ class _DriverCard extends StatelessWidget {
         ),
         subtitle: Text(
           noDays
-              ? [if (d.spell != null) d.spell!.spanText(kigaliToday()), 'No days yet'].join(' · ')
+              ? [
+                      if (d.spell != null) d.spell!.spanText(kigaliToday()),
+                      d.spell?.isFormer == true ? 'No days in this period' : 'No days yet',
+                    ].join(' · ') +
+                    owes
               : '${d.spell == null ? '' : '${d.spell!.spanText(kigaliToday())} · '}'
                     '${d.onTime} on time · ${d.late} late · ${d.partial} partial · ${d.missed} missed'
                     ' · streak ${d.onTimeStreak}'
-                    '${d.forgivenDays + d.postponedDays > 0 ? ' · excused ${d.forgivenDays} forgiven, ${d.postponedDays} postponed' : ''}',
+                    '${d.forgivenDays + d.postponedDays > 0 ? ' · excused ${d.forgivenDays} forgiven, ${d.postponedDays} postponed' : ''}'
+                    '$owes',
         ),
         trailing: noDays
             ? null
