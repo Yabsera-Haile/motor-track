@@ -493,6 +493,8 @@ tools/release.sh            # a new release
 tools/release.sh --rebuild  # the last release again, e.g. after a lost dist/ folder
 ```
 
+Builds need JDK 17. Flutter uses Android Studio's bundled Java by default, and since it moved to Java 25 this Gradle fails with only the Java version as the error ("What went wrong: 25.0.4.1"). Point Flutter at a JDK 17 once per build PC: `flutter config --jdk-dir "<path to JDK 17>"`.
+
 Before each release, raise `version:` in `pubspec.yaml` (both parts, e.g. `0.8.0+14` → `0.8.1+15`) and the version shown in Settings (`app/lib/version.dart`). Then commit, run the script, and commit the updated `tools/last-release-version-code` it leaves behind.
 
 Hand out `dist/motor-track-<version>-arm64-v8a-release.apk` (most phones), or the `armeabi-v7a` one for older 32-bit phones. `dist/motor-track-<version>.sha256` has their checksums.
