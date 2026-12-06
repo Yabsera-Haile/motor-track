@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+# Runs tools/check_real_names.py with whichever Python works (on Windows,
+# `python3` can be the Microsoft Store stub).
+root=$(git rev-parse --show-toplevel)
+for py in python3 python; do
+  if "$py" -c "" >/dev/null 2>&1; then
+    exec "$py" "$root/tools/check_real_names.py" "$@"
+  fi
+done
+echo "real-names check: no Python found; install Python 3 to commit" >&2
+exit 2
