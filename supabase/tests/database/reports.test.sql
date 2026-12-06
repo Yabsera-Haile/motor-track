@@ -111,7 +111,8 @@ select is(((public.owner_report('2026-11-01', '2026-11-30', 'month') -> 0) ->> '
 select is(jsonb_array_length(public.owner_report('2026-11-01', '2026-11-30', 'month')), 1, 'one row per bike and month');
 
 -- ---------------------------------------------------------------- arrears
-select is((public.owner_arrears('2026-11-01') -> 0) - 'vehicle_id' - 'phone' - 'is_active' - 'plate' - 'driver_name',
+select is((public.owner_arrears('2026-11-01') -> 0) - 'vehicle_id' - 'phone' - 'is_active' - 'plate' - 'driver_name'
+           - 'assignment_id' - 'driver_id' - 'ended' - 'end_date',
   '{"owed": 0, "days_owed": 0, "oldest_day": null, "oldest_age_days": null, "paid_back": 9000, "days_cleared": 2}'::jsonb,
   'arrears report: nothing owed now; 9,000 paid back, 2 days cleared since 1 Nov');
 set local app.now = '2026-11-11 15:00+02';

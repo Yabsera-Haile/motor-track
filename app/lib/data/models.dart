@@ -98,6 +98,9 @@ class VehicleToday {
     required this.lastPaidAt,
     this.currentExcuseReason,
     this.currentExcuseKind,
+    this.assignmentId,
+    this.driverId,
+    this.driverName,
   });
 
   final String vehicleId;
@@ -115,6 +118,12 @@ class VehicleToday {
   final String? currentExcuseReason;
   final String? currentExcuseKind;
 
+  /// The bike's current driver (0.11.0). Null: no driver now.
+  final String? assignmentId;
+  final String? driverId;
+  final String? driverName;
+  bool get hasDriver => assignmentId != null;
+
   factory VehicleToday.fromRow(Map<String, dynamic> r) => VehicleToday(
     vehicleId: r['vehicle_id'] as String,
     currentKind: r['current_kind'] as String?,
@@ -128,11 +137,14 @@ class VehicleToday {
     lastPaidAt: r['last_paid_at'] == null ? null : DateTime.parse(r['last_paid_at'] as String),
     currentExcuseReason: r['current_excuse_reason'] as String?,
     currentExcuseKind: r['current_excuse_kind'] as String?,
+    assignmentId: r['assignment_id'] as String?,
+    driverId: r['driver_id'] as String?,
+    driverName: r['driver_name'] as String?,
   );
 }
 
 /// Status of one due, as computed by v_dues.
-enum DueStatus { onTime, late, partialOpen, open, partial, missed, rest, excused }
+enum DueStatus { onTime, late, partialOpen, open, partial, missed, rest, excused, writtenOff }
 
 DueStatus dueStatusFromDb(String s) => switch (s) {
   'on_time' => DueStatus.onTime,
@@ -142,6 +154,7 @@ DueStatus dueStatusFromDb(String s) => switch (s) {
   'partial' => DueStatus.partial,
   'missed' || 'unpaid' => DueStatus.missed, // 'unpaid' before 0.9.1
   'excused' => DueStatus.excused,
+  'written_off' => DueStatus.writtenOff,
   _ => DueStatus.rest,
 };
 
@@ -160,6 +173,280 @@ class DueDay {
     status: dueStatusFromDb(r['status'] as String),
     paidLaterAt: r['arrears_cleared_at'] == null ? null : DateTime.parse(r['arrears_cleared_at'] as String),
   );
+}
+
+/// A person who drives, or drove, one of the bikes (v_drivers, 0.11.0).
+class Driver {
+  const Driver({
+    required this.id,
+    required this.name,
+    required this.phone,
+    required this.momoUsernames,
+    this.currentAssignmentId,
+    this.currentVehicleId,
+    this.currentPlate,
+    this.lastAssignmentId,
+    this.lastPlate,
+    this.lastEndDate,
+    this.owed = 0,
+    this.daysOwed = 0,
+    this.owedOnEnded = 0,
+    this.daysOwedOnEnded = 0,
+    this.credit = 0,
+  });
+
+  final String id;
+  final String name;
+  final String phone;
+  final List<String> momoUsernames;
+
+  /// The bike he drives now (or starts on soon). Null: a former driver.
+  final String? currentAssignmentId;
+  final String? currentVehicleId;
+  final String? currentPlate;
+
+  /// His most recent assignment, ended or not.
+  final String? lastAssignmentId;
+  final String? lastPlate;
+  final DateTime? lastEndDate;
+
+  /// Unpaid days before today, on every bike he drove, and on the ended ones only.
+  final int owed;
+  final int daysOwed;
+  final int owedOnEnded;
+  final int daysOwedOnEnded;
+  final int credit;
+
+  bool get isFormer => currentAssignmentId == null;
+
+  static int _int(Object? v) => (v as num?)?.toInt() ?? 0;
+
+  factory Driver.fromRow(Map<String, dynamic> r) => Driver(
+    id: r['id'] as String,
+    name: r['name'] as String,
+    phone: (r['phone'] as String?) ?? '',
+    momoUsernames: ((r['momo_usernames'] as List?) ?? const []).cast<String>(),
+    currentAssignmentId: r['current_assignment_id'] as String?,
+    currentVehicleId: r['current_vehicle_id'] as String?,
+    currentPlate: r['current_plate'] as String?,
+    lastAssignmentId: r['last_assignment_id'] as String?,
+    lastPlate: r['last_plate'] as String?,
+    lastEndDate: r['last_end_date'] == null ? null : parseDate(r['last_end_date'] as String),
+    owed: _int(r['owed']),
+    daysOwed: _int(r['days_owed']),
+    owedOnEnded: _int(r['owed_on_ended']),
+    daysOwedOnEnded: _int(r['days_owed_on_ended']),
+    credit: _int(r['credit']),
+  );
+}
+
+enum AssignmentState { current, upcoming, ended }
+
+/// Who drove which bike when, on what terms, and its money (v_assignments, 0.11.0).
+class Assignment {
+  const Assignment({
+    required this.id,
+    required this.vehicleId,
+    required this.plate,
+    required this.driverId,
+    required this.driverName,
+    required this.startDate,
+    required this.state,
+    this.driverPhone = '',
+    this.endDate,
+    this.amount = 0,
+    this.frequency = Frequency.daily,
+    this.isActive = true,
+    this.owed = 0,
+    this.daysOwed = 0,
+    this.oldestOwed,
+    this.paidToDays = 0,
+    this.credit = 0,
+    this.expected = 0,
+    this.daysDue = 0,
+    this.onTime = 0,
+    this.late = 0,
+    this.partial = 0,
+    this.missed = 0,
+    this.excusedDays = 0,
+    this.writtenOffDays = 0,
+    this.writtenOff = 0,
+  });
+
+  final String id;
+  final String vehicleId;
+  final String plate;
+  final String driverId;
+  final String driverName;
+  final String driverPhone;
+  final DateTime startDate;
+
+  /// His last day on the bike. Null: still driving it.
+  final DateTime? endDate;
+  final AssignmentState state;
+  final int amount;
+  final Frequency frequency;
+
+  /// False: switched off.
+  final bool isActive;
+
+  /// Unpaid days before today: what, how many, the oldest.
+  final int owed;
+  final int daysOwed;
+  final DateTime? oldestOwed;
+
+  /// Money that reached this assignment's days (from any of his payments).
+  final int paidToDays;
+
+  /// Money of his payments here that no day used (overpaid).
+  final int credit;
+  final int expected;
+  final int daysDue;
+  final int onTime;
+  final int late;
+  final int partial;
+  final int missed;
+  final int excusedDays;
+  final int writtenOffDays;
+  final int writtenOff;
+
+  /// Everything that counts for this assignment: its paid days and its credit.
+  int get collected => paidToDays + credit;
+  bool get ended => state == AssignmentState.ended;
+
+  /// "27 Oct – 29 Nov", "From 7 Dec"
+  String get dates =>
+      endDate == null ? 'From ${shortDate(startDate)}' : '${shortDate(startDate)} – ${shortDate(endDate!)}';
+
+  static int _int(Object? v) => (v as num?)?.toInt() ?? 0;
+
+  factory Assignment.fromRow(Map<String, dynamic> r) => Assignment(
+    id: r['id'] as String,
+    vehicleId: r['vehicle_id'] as String,
+    plate: r['plate'] as String,
+    driverId: r['driver_id'] as String,
+    driverName: r['driver_name'] as String,
+    driverPhone: (r['driver_phone'] as String?) ?? '',
+    startDate: parseDate(r['start_date'] as String),
+    endDate: r['end_date'] == null ? null : parseDate(r['end_date'] as String),
+    state: AssignmentState.values.byName(r['state'] as String? ?? 'current'),
+    amount: _int(r['amount']),
+    frequency: Frequency.values.byName(r['frequency'] as String? ?? 'daily'),
+    isActive: r['is_active'] as bool? ?? true,
+    owed: _int(r['owed']),
+    daysOwed: _int(r['days_owed']),
+    oldestOwed: r['oldest_owed'] == null ? null : parseDate(r['oldest_owed'] as String),
+    paidToDays: _int(r['paid_to_days']),
+    credit: _int(r['credit']),
+    expected: _int(r['expected']),
+    daysDue: _int(r['days_due']),
+    onTime: _int(r['on_time']),
+    late: _int(r['late']),
+    partial: _int(r['partial']),
+    missed: _int(r['missed']),
+    excusedDays: _int(r['excused_days']),
+    writtenOffDays: _int(r['written_off_days']),
+    writtenOff: _int(r['written_off']),
+  );
+}
+
+/// A driver already known by the phone number, a MoMo name or the name typed
+/// in for a new one (driver_matches): so the same person isn't added twice.
+class DriverMatch {
+  const DriverMatch({
+    required this.id,
+    required this.name,
+    this.phone = '',
+    this.currentPlate,
+    this.lastPlate,
+    this.samePhone = false,
+    this.sameNames = const [],
+    this.daysOwed = 0,
+  });
+
+  final String id;
+  final String name;
+  final String phone;
+  final String? currentPlate;
+  final String? lastPlate;
+  final bool samePhone;
+  final List<String> sameNames;
+  final int daysOwed;
+
+  /// "Same phone number", "Same MoMo name: MUGABO", "Same name"
+  String get why => [
+    if (samePhone) 'same phone number',
+    if (sameNames.isNotEmpty) 'same MoMo name: ${sameNames.join(', ')}',
+    if (!samePhone && sameNames.isEmpty) 'same name',
+  ].join(' · ');
+
+  /// "Drives RD 101 A", "Drove RD 202 B", "No bike yet"
+  String get where => currentPlate != null
+      ? 'Drives $currentPlate'
+      : lastPlate != null
+      ? 'Drove $lastPlate'
+      : 'No bike yet';
+
+  factory DriverMatch.fromRow(Map<String, dynamic> r) => DriverMatch(
+    id: r['id'] as String,
+    name: r['name'] as String,
+    phone: (r['phone'] as String?) ?? '',
+    currentPlate: r['current_plate'] as String?,
+    lastPlate: r['last_plate'] as String?,
+    samePhone: r['same_phone'] as bool? ?? false,
+    sameNames: ((r['same_names'] as List?) ?? const []).cast<String>(),
+    daysOwed: (r['days_owed'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// Days of an ended assignment an owner gave up on (undoable).
+class WriteOff {
+  const WriteOff({
+    required this.id,
+    required this.reason,
+    required this.createdAt,
+    required this.days,
+    this.createdBy,
+    this.undoneAt,
+  });
+
+  final String id;
+  final String reason;
+  final DateTime createdAt;
+  final String? createdBy;
+  final DateTime? undoneAt;
+
+  /// Each day and what it still owed then.
+  final List<(DateTime, int)> days;
+
+  int get amount => days.fold(0, (s, d) => s + d.$2);
+  bool get undone => undoneAt != null;
+
+  static const columns = 'id, reason, created_at, created_by, undone_at, write_off_days(day, amount)';
+
+  factory WriteOff.fromRow(Map<String, dynamic> r) => WriteOff(
+    id: r['id'] as String,
+    reason: r['reason'] as String,
+    createdAt: DateTime.parse(r['created_at'] as String),
+    createdBy: r['created_by'] as String?,
+    undoneAt: r['undone_at'] == null ? null : DateTime.parse(r['undone_at'] as String),
+    days: [
+      for (final d in (r['write_off_days'] as List?) ?? const [])
+        (parseDate(d['day'] as String), (d['amount'] as num).toInt()),
+    ]..sort((a, b) => a.$1.compareTo(b.$1)),
+  );
+}
+
+/// Totals over several assignments: a bike's (every driver it had) or a driver's (every bike he drove).
+class AssignmentTotals {
+  const AssignmentTotals(this.of);
+  final List<Assignment> of;
+  int get collected => of.fold(0, (s, a) => s + a.collected);
+  int get expected => of.fold(0, (s, a) => s + a.expected);
+  int get owed => of.fold(0, (s, a) => s + a.owed);
+  int get daysOwed => of.fold(0, (s, a) => s + a.daysOwed);
+  int get credit => of.fold(0, (s, a) => s + a.credit);
+  int get writtenOff => of.fold(0, (s, a) => s + a.writtenOff);
 }
 
 class Member {

@@ -18,6 +18,7 @@ class VehicleCard extends StatelessWidget {
     required this.onCall,
     required this.onEdit,
     required this.onDelete,
+    this.noDriver = false,
   });
 
   final Vehicle vehicle;
@@ -31,6 +32,9 @@ class VehicleCard extends StatelessWidget {
   final VoidCallback onCall;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+
+  /// The bike has no driver now (0.11.0).
+  final bool noDriver;
 
   @override
   Widget build(BuildContext context) {
@@ -59,10 +63,14 @@ class VehicleCard extends StatelessWidget {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  v.driverName,
+                                  noDriver ? 'No driver' : v.driverName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: noDriver ? Palette.ink2 : null,
+                                  ),
                                 ),
                               ),
                             ],

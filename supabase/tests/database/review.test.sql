@@ -93,6 +93,13 @@ select isnt((select resolved_at from public.alerts where data ->> 'tx_id' = 'FT-
 -- The name in the SMS isn't one of the bike's usernames, so matching by name fails.
 select is(public.ingest_momo_payment(6000, '2026-11-27 19:00+02', 'XXX NSENGIYUMVA', null, '48900000001') ->> 'status',
   'unmatched', 'an unknown name is not matched');
+-- Adding the SMS name to the driver is for owners (0.11.0), checked here, not only in the app.
+select is(public.ingest_reviewed_payment('00000000-0000-0000-0000-0000000000b2', 6000, '2026-11-27 19:00+02',
+  'XXX NSENGIYUMVA', null, '48900000001', true) ->> 'status', 'not_owner', 'a member can''t add the SMS name');
+select is((select count(*)::int from public.payments where tx_id = '48900000001'), 0, '... and nothing is stored');
+reset role;
+select set_config('app.team_change', 'on', true); update public.members set role = 'owner' where name = 'Aline'; select set_config('app.team_change', 'off', true);
+set local role authenticated;
 select is(public.ingest_reviewed_payment('00000000-0000-0000-0000-0000000000b2', 6000, '2026-11-27 19:00+02',
   'XXX NSENGIYUMVA', null, '48900000001', true) ->> 'status', 'inserted', 'the team picks the bike');
 select is((select source::text from public.payments where tx_id = '48900000001'), 'momo', 'it is stored as MoMo');

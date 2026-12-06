@@ -166,6 +166,21 @@ class ReaderParserTest {
     }
 
     @Test
+    fun formerDriversWhoOweAlwaysGoToReview() {
+        val usernames = setOf("JEAN HABIMANA")
+        val former = setOf("XXX DIDIER", "ALICE UMUTONI")
+        val rates = setOf(6000)
+        // A former driver who owes: Needs review whatever the amount.
+        assertEquals(ReviewSms.FORMER_DRIVER, ReaderParser.reviewReason("ALICE UMUTONI", 2500, usernames, former, emptySet(), rates))
+        assertEquals(ReviewSms.FORMER_DRIVER, ReaderParser.reviewReason("XXX DIDIER", 6000, usernames, former, emptySet(), rates))
+        // Marked "Not a driver": skipped, even a former driver.
+        assertNull(ReaderParser.reviewReason("XXX DIDIER", 6000, usernames, former, setOf("XXX DIDIER"), rates))
+        // A former driver who owes nothing is no longer in the list: an unknown name like any other.
+        assertEquals(ReviewSms.UNKNOWN_NAME, ReaderParser.reviewReason("PAUL MUGISHA", 12000, usernames, emptySet(), emptySet(), rates))
+        assertNull(ReaderParser.reviewReason("PAUL MUGISHA", 2500, usernames, emptySet(), emptySet(), rates))
+    }
+
+    @Test
     fun spotsIncomingMoneyAndNormalizesNames() {
         assertTrue(ReaderParser.looksLikeIncoming("Y'ello! You have received 6000 RWF from ..."))
         assertFalse(ReaderParser.looksLikeIncoming("Your bundle is active"))

@@ -175,7 +175,17 @@ class ArrearsRow {
     this.oldestAgeDays,
     this.paidBack = 0,
     this.daysCleared = 0,
+    this.assignmentId,
+    this.driverId,
+    this.ended = false,
+    this.endDate,
   });
+
+  /// One row per driver's time on a bike (0.11.0): a former driver's arrears stay on his bike.
+  final String? assignmentId;
+  final String? driverId;
+  final bool ended;
+  final DateTime? endDate;
 
   final String vehicleId;
   final String plate;
@@ -201,7 +211,15 @@ class ArrearsRow {
     oldestAgeDays: _n(j['oldest_age_days']),
     paidBack: _i(j['paid_back']),
     daysCleared: _i(j['days_cleared']),
+    assignmentId: j['assignment_id'] as String?,
+    driverId: j['driver_id'] as String?,
+    ended: j['ended'] as bool? ?? false,
+    endDate: j['end_date'] == null ? null : parseDate(j['end_date'] as String),
   );
+
+  /// "RD 202 B · Didier (former, until 29 Nov)"
+  String get title =>
+      '$plate · $driverName${ended ? ' (former${endDate == null ? '' : ', until ${shortDate(endDate!)}'})' : ''}';
 }
 
 /// Who owes most first, then the oldest debt; bikes owing nothing last (by plate).

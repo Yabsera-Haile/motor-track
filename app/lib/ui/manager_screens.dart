@@ -120,6 +120,25 @@ class _ManagerHomeScreenState extends State<ManagerHomeScreen> {
                     onMessage: () => showManagerMessage(context, b),
                   ),
                 ),
+              if (repo.formerDrivers.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                const SectionLabel('Former drivers'),
+                const SizedBox(height: 4),
+                for (final d in repo.formerDrivers)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      '${d.name} – ${owesDays(d.daysOwed)}',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      [
+                        if (d.lastPlate != null) 'Drove ${d.lastPlate}',
+                        if (d.lastEndDate != null) 'until ${shortDate(d.lastEndDate!)}',
+                      ].join(' '),
+                    ),
+                  ),
+              ],
             ],
           ),
         ),
@@ -159,7 +178,7 @@ class ManagerBikeCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '${bike.plate} · ${bike.driverName}',
+                    '${bike.plate} · ${bike.hasDriver ? bike.driverName : 'No driver'}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
@@ -287,7 +306,10 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
           children: [
-            Text(b.driverName, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+            Text(
+              b.hasDriver ? b.driverName : 'No driver',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: b.hasDriver ? null : Palette.ink2),
+            ),
             const SizedBox(height: 4),
             Text(
               b.phone.isEmpty ? 'No phone number' : b.phone,
@@ -324,6 +346,26 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
                 ),
               ),
             ),
+            if (b.drivers.length > 1 || (b.drivers.isNotEmpty && !b.hasDriver)) ...[
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text('Drivers', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                      for (final d in b.drivers)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(d.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          subtitle: Text('${d.dates} · ${owesDays(d.daysOwed)}'),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             FutureBuilder(
               future: _data,
@@ -483,6 +525,7 @@ String managerDayLabel(ManagerDay? d) {
     DueStatus.missed => 'Missed',
     DueStatus.rest => 'Rest day',
     DueStatus.excused => 'Excused · ${d.excuseReason?.label ?? 'Other'}',
+    DueStatus.writtenOff => 'Written off',
   };
 }
 

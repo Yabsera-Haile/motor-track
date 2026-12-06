@@ -70,6 +70,9 @@ class FakeApi implements ManagerApi {
   }
 
   @override
+  Future<List<ManagerFormerDriver>> formerDrivers() async => const [];
+
+  @override
   Future<List<ManagerAlert>?> alerts() async {
     calls++;
     if (!allowed) return null;

@@ -46,7 +46,17 @@ class ManagerBike {
     required this.owed,
     required this.last7,
     this.frequency = Frequency.daily,
+    this.driverId,
+    this.drivers = const [],
   });
+
+  /// The driver now. Null: the bike has no driver.
+  final String? driverId;
+
+  /// Everyone who drove it, newest first, with how many days each still owes.
+  final List<ManagerDriverSpell> drivers;
+
+  bool get hasDriver => driverId != null || (drivers.isEmpty && driverName.isNotEmpty);
 
   final String id;
   final String plate;
@@ -74,6 +84,11 @@ class ManagerBike {
     today: j['today'] == null ? null : ManagerDay.fromJson((j['today'] as Map).cast<String, dynamic>()),
     owed: [for (final d in (j['owed'] as List? ?? const [])) ManagerDay.fromJson((d as Map).cast<String, dynamic>())],
     last7: [for (final d in (j['last7'] as List? ?? const [])) ManagerDay.fromJson((d as Map).cast<String, dynamic>())],
+    driverId: j['driver_id'] as String?,
+    drivers: [
+      for (final d in (j['drivers'] as List? ?? const []))
+        ManagerDriverSpell.fromJson((d as Map).cast<String, dynamic>()),
+    ],
   );
 
   /// As a Vehicle, for the shared Call button and SMS link (the rent is not known here: 0).
@@ -91,6 +106,66 @@ class ManagerBike {
     isActive: isActive,
   );
 }
+
+/// One driver's time on a bike, for managers: no amounts, only days owed.
+class ManagerDriverSpell {
+  const ManagerDriverSpell({
+    required this.driverId,
+    required this.name,
+    required this.startDate,
+    this.endDate,
+    this.daysOwed = 0,
+  });
+
+  final String driverId;
+  final String name;
+  final DateTime startDate;
+  final DateTime? endDate;
+  final int daysOwed;
+
+  /// "27 Oct – 29 Nov", "From 7 Dec"
+  String get dates =>
+      endDate == null ? 'From ${shortDate(startDate)}' : '${shortDate(startDate)} – ${shortDate(endDate!)}';
+
+  factory ManagerDriverSpell.fromJson(Map<String, dynamic> j) => ManagerDriverSpell(
+    driverId: j['driver_id'] as String,
+    name: j['name'] as String? ?? '',
+    startDate: parseDate(j['start_date'] as String),
+    endDate: j['end_date'] == null ? null : parseDate(j['end_date'] as String),
+    daysOwed: (j['days_owed'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// A driver with no bike now (manager_former_drivers()): days owed, never amounts.
+class ManagerFormerDriver {
+  const ManagerFormerDriver({
+    required this.driverId,
+    required this.name,
+    this.phone = '',
+    this.lastPlate,
+    this.lastEndDate,
+    this.daysOwed = 0,
+  });
+
+  final String driverId;
+  final String name;
+  final String phone;
+  final String? lastPlate;
+  final DateTime? lastEndDate;
+  final int daysOwed;
+
+  factory ManagerFormerDriver.fromJson(Map<String, dynamic> j) => ManagerFormerDriver(
+    driverId: j['driver_id'] as String,
+    name: j['name'] as String? ?? '',
+    phone: j['phone'] as String? ?? '',
+    lastPlate: j['last_plate'] as String?,
+    lastEndDate: j['last_end_date'] == null ? null : parseDate(j['last_end_date'] as String),
+    daysOwed: (j['days_owed'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// "owes 1 day", "owes 3 days", "owes nothing"
+String owesDays(int n) => n == 0 ? 'owes nothing' : 'owes $n day${n == 1 ? '' : 's'}';
 
 /// "Mon" for a day in the last week, else "Mon 16 Nov".
 String dayWord(DateTime day, DateTime today) {

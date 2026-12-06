@@ -14,7 +14,8 @@ data class StoredTemplate(val regex: String, val groups: List<String>)
  * A message from the M-Money sender that needs a person. Either it says money was
  * received but fits none of the templates ([UNREADABLE]; tried again on every run,
  * so a new template picks it up by itself), or it was read but the name is on no
- * bike while the amount or surname looks like a driver's ([UNKNOWN_NAME]). It stays
+ * bike while the amount or surname looks like a driver's ([UNKNOWN_NAME]), or the name is a
+ * former driver's who still owes ([FORMER_DRIVER]). It stays
  * on this phone until someone types it in or dismisses it.
  */
 data class ReviewSms(
@@ -32,6 +33,7 @@ data class ReviewSms(
     companion object {
         const val UNREADABLE = "unreadable"
         const val UNKNOWN_NAME = "unknown_name"
+        const val FORMER_DRIVER = "former_driver"
     }
 }
 
@@ -82,6 +84,11 @@ class ReaderStore(context: Context) {
     var usernames: Set<String>
         get() = prefs.getString("usernames", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
         set(v) = prefs.edit().putString("usernames", v.joinToString("\n")).apply()
+
+    /** Normalized MoMo names of former drivers who still owe: always Needs review, never uploaded by themselves. */
+    var reviewNames: Set<String>
+        get() = prefs.getString("review_names", "")!!.split('\n').filter { it.isNotEmpty() }.toSet()
+        set(v) = prefs.edit().putString("review_names", v.joinToString("\n")).apply()
 
     /** What registered bikes are charged per day, week or month: a payment of a multiple of one looks like a driver's. */
     var rates: Set<Int>

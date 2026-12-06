@@ -9,6 +9,8 @@ import '../data/repo.dart';
 import '../format.dart';
 import '../theme.dart';
 import 'call_driver.dart';
+import 'driver_screen.dart';
+import 'driver_sheets.dart';
 import 'excuse_sheet.dart';
 import 'home_screen.dart' show confirmDelete;
 import 'message_driver_sheet.dart';
@@ -128,6 +130,92 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
     ),
   );
 
+  /// "Count for an earlier bike…": the same driver's unpaid days on a bike he
+  /// drove before get this payment first, oldest first.
+  Future<void> _pickEarlierBike(PaymentRow p) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final own = repo.assignments.where((a) => a.id == p.assignmentId).firstOrNull;
+    final earlier = [
+      for (final a in repo.assignments)
+        if (own != null && a.driverId == own.driverId && a.id != own.id && a.startDate.isBefore(own.startDate)) a,
+    ].reversed.toList();
+    if (earlier.isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('This driver had no bike before this one.')));
+      return;
+    }
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Text(
+                'Count this ${rwf(p.amount)} RWF for an earlier bike',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                '${own!.driverName}\'s unpaid days there are paid first, oldest first. Whatever is left goes to '
+                'this bike as usual.',
+                style: const TextStyle(fontSize: 13, color: Palette.ink2),
+              ),
+            ),
+            for (final a in earlier)
+              ListTile(
+                leading: const Icon(Icons.two_wheeler),
+                title: Text('${a.plate} · ${a.dates}'),
+                subtitle: Text(a.owed > 0 ? 'Owes ${rwf(a.owed)} RWF (${daysWord(a.daysOwed)})' : 'Owes nothing'),
+                selected: p.forAssignmentId == a.id,
+                onTap: () => Navigator.pop(context, a.id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    try {
+      await repo.setPaymentForAssignment(p.id, choice);
+      messenger.showSnackBar(const SnackBar(content: Text('Pays the earlier bike\'s days first.')));
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text("Couldn't save. Check your connection and try again.")));
+    }
+  }
+
+  Future<void> _ownerAction(String a, Vehicle v) async {
+    final messenger = ScaffoldMessenger.of(context);
+    switch (a) {
+      case 'change':
+        if (await showChangeDriverSheet(context, repo, v)) {
+          messenger.showSnackBar(const SnackBar(content: Text('Driver changed.')));
+        }
+      case 'edit_driver':
+        final d = repo.driver(repo.currentAssignment(v.id)?.driverId);
+        if (d != null && await showEditDriverSheet(context, repo, d)) {
+          messenger.showSnackBar(const SnackBar(content: Text('Driver saved.')));
+        }
+      case 'end':
+        if (await confirmEndAssignment(context, repo, v)) {
+          messenger.showSnackBar(const SnackBar(content: Text('Saved. The bike has no driver after that day.')));
+        }
+      case 'excuse':
+        await showExcuseSheet(context, repo, v);
+      default:
+        await confirmDelete(context, repo, v);
+    }
+  }
+
+  void _openDriver(String driverId) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => DriverScreen(repo: repo, driverId: driverId),
+    ),
+  );
+
   /// "Count for arrears…": all arrears first (oldest first), or one arrears day the team picks.
   Future<void> _pickArrears(PaymentRow p, VehicleHistory h) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -226,6 +314,8 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
         );
       }
       final today = kigaliToday();
+      final current = repo.currentAssignment(v.id);
+      final timeline = repo.assignmentsOfVehicle(v.id);
       return Scaffold(
         appBar: AppBar(
           title: PlateChip(v.plate),
@@ -233,10 +323,15 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
             IconButton(tooltip: 'Edit vehicle', icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(v)),
             PopupMenuButton<String>(
               tooltip: 'More',
-              onSelected: (a) => a == 'excuse' ? showExcuseSheet(context, repo, v) : confirmDelete(context, repo, v),
+              onSelected: (a) => _ownerAction(a, v),
               itemBuilder: (_) => [
                 // Owner only (the database refuses anyone else too).
-                if (repo.isOwner && v.frequency == Frequency.daily)
+                if (repo.isOwner) ...[
+                  const PopupMenuItem(value: 'change', child: Text('Change driver…')),
+                  if (current != null) const PopupMenuItem(value: 'edit_driver', child: Text('Edit driver…')),
+                  if (current != null) const PopupMenuItem(value: 'end', child: Text('No driver from…')),
+                ],
+                if (repo.isOwner && v.frequency == Frequency.daily && current != null)
                   const PopupMenuItem(value: 'excuse', child: Text('Excuse days…')),
                 const PopupMenuItem(
                   value: 'delete',
@@ -254,16 +349,29 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
             children: [
-              _Header(vehicle: v, onToggle: (on) => repo.setActive(v, on)),
-              const SizedBox(height: 12),
-              _OwesCard(
+              _Header(
                 vehicle: v,
-                today: repo.today[v.id],
-                deadline: repo.settings.deadline,
-                onRecord: () => showRecordPayment(context, repo, v),
-                onMessage: () => showMessageDriver(context, repo, v),
-                onCall: () => callDriver(context, v, onEdit: () => _edit(v)),
+                current: current,
+                driver: repo.driver(current?.driverId),
+                onToggle: (on) => repo.setActive(v, on),
+                onOpenDriver: current == null ? null : () => _openDriver(current.driverId),
               ),
+              const SizedBox(height: 12),
+              if (current == null)
+                _NoDriverCard(isOwner: repo.isOwner, onChange: () => _ownerAction('change', v))
+              else
+                _OwesCard(
+                  vehicle: v,
+                  today: repo.today[v.id],
+                  deadline: repo.settings.deadline,
+                  onRecord: () => showRecordPayment(context, repo, v),
+                  onMessage: () => showMessageDriver(context, repo, v),
+                  onCall: () => callDriver(context, v, onEdit: () => _edit(v)),
+                ),
+              if (timeline.length > 1 || (timeline.isNotEmpty && current == null)) ...[
+                const SizedBox(height: 12),
+                DriversTimelineCard(assignments: timeline, onOpen: _openDriver),
+              ],
               const SizedBox(height: 12),
               FutureBuilder<VehicleHistory>(
                 future: _history,
@@ -310,6 +418,8 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
                         onPickDay: (p) => _pickPaymentDay(p, v),
                         onForArrears: (p) => _pickArrears(p, h),
                         onAutomatic: (p) => _savePaymentDay(p, null),
+                        onEarlierBike: _pickEarlierBike,
+                        showDriver: timeline.length > 1,
                       ),
                     ],
                   );
@@ -324,20 +434,49 @@ class _VehicleDetailScreenState extends State<VehicleDetailScreen> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.vehicle, required this.onToggle});
+  const _Header({required this.vehicle, required this.onToggle, this.current, this.driver, this.onOpenDriver});
   final Vehicle vehicle;
+  final Assignment? current;
+  final Driver? driver;
   final ValueChanged<bool> onToggle;
+  final VoidCallback? onOpenDriver;
 
   @override
   Widget build(BuildContext context) {
     final v = vehicle;
+    final a = current;
+    if (a == null) {
+      return const Padding(
+        padding: EdgeInsets.only(bottom: 4),
+        child: Text(
+          'No driver',
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: Palette.ink2),
+        ),
+      );
+    }
+    final name = driver?.name ?? a.driverName;
+    final phone = driver?.phone ?? v.phone;
+    final names = driver?.momoUsernames ?? v.momoUsernames;
+    final since = a.state == AssignmentState.upcoming
+        ? 'starts ${shortDate(a.startDate)}'
+        : 'since ${shortDate(a.startDate)} ${a.startDate.year}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(v.driverName, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+        InkWell(
+          onTap: onOpenDriver,
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(name, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+              ),
+              if (onOpenDriver != null) const Icon(Icons.chevron_right, color: Palette.ink2),
+            ],
+          ),
+        ),
         const SizedBox(height: 4),
         Text(
-          '${v.phone.trim().isEmpty ? 'No phone number' : displayPhone(v.phone)} · since ${shortDate(v.startDate)} ${v.startDate.year}',
+          '${phone.trim().isEmpty ? 'No phone number' : displayPhone(phone)} · $since',
           style: const TextStyle(fontSize: 14, color: Palette.ink2),
         ),
         const SizedBox(height: 12),
@@ -345,7 +484,7 @@ class _Header extends StatelessWidget {
           spacing: 6,
           runSpacing: 6,
           children: [
-            for (final u in v.momoUsernames)
+            for (final u in names)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(color: Palette.muteBg, borderRadius: BorderRadius.circular(8)),
@@ -371,6 +510,40 @@ class _Header extends StatelessWidget {
       ],
     );
   }
+}
+
+class _NoDriverCard extends StatelessWidget {
+  const _NoDriverCard({required this.isOwner, required this.onChange});
+  final bool isOwner;
+  final VoidCallback onChange;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'No payments are expected while the bike has no driver.',
+            style: TextStyle(fontSize: 14, color: Palette.ink2, height: 1.4),
+          ),
+          if (isOwner) ...[
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: onChange,
+              icon: const Icon(Icons.person_add_alt_1_outlined, size: 20),
+              label: const Text('Add a driver'),
+            ),
+          ] else
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text('An owner adds the next driver.', style: TextStyle(fontSize: 13, color: Palette.ink2)),
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _OwesCard extends StatelessWidget {
@@ -741,6 +914,8 @@ class _PaymentsCard extends StatelessWidget {
     required this.onPickDay,
     required this.onForArrears,
     required this.onAutomatic,
+    required this.onEarlierBike,
+    this.showDriver = false,
   });
   final List<PaymentRow> payments;
   final Repo repo;
@@ -748,6 +923,10 @@ class _PaymentsCard extends StatelessWidget {
   final ValueChanged<PaymentRow> onPickDay;
   final ValueChanged<PaymentRow> onForArrears;
   final ValueChanged<PaymentRow> onAutomatic;
+  final ValueChanged<PaymentRow> onEarlierBike;
+
+  /// The bike had more than one driver: say whose each payment is.
+  final bool showDriver;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -771,6 +950,8 @@ class _PaymentsCard extends StatelessWidget {
               onPickDay: () => onPickDay(p),
               onForArrears: () => onForArrears(p),
               onAutomatic: () => onAutomatic(p),
+              onEarlierBike: () => onEarlierBike(p),
+              showDriver: showDriver,
             ),
           ],
         ],
@@ -787,6 +968,8 @@ class _PaymentRowTile extends StatelessWidget {
     required this.onPickDay,
     required this.onForArrears,
     required this.onAutomatic,
+    required this.onEarlierBike,
+    this.showDriver = false,
   });
   final PaymentRow payment;
   final Repo repo;
@@ -794,19 +977,28 @@ class _PaymentRowTile extends StatelessWidget {
   final VoidCallback onPickDay;
   final VoidCallback onForArrears;
   final VoidCallback onAutomatic;
+  final VoidCallback onEarlierBike;
+  final bool showDriver;
 
   @override
   Widget build(BuildContext context) {
     final p = payment;
+    final own = repo.assignments.where((a) => a.id == p.assignmentId).firstOrNull;
+    final hadEarlier =
+        own != null && repo.assignments.any((a) => a.driverId == own.driverId && a.startDate.isBefore(own.startDate));
+    final earlierPlate = repo.assignments.where((a) => a.id == p.forAssignmentId).firstOrNull?.plate;
     final at = toKigali(p.paidAt);
     final (tag, tagBg, tagFg) = switch (p.source) {
       PaymentSource.momo => ('MoMo', const Color(0xFFFFF4C2), const Color(0xFF5C4A00)),
       PaymentSource.cash => ('Cash', Palette.okBg, Palette.ok),
       PaymentSource.other => ('Other', Palette.muteBg, Palette.ink2),
     };
-    final meta = p.source == PaymentSource.momo
-        ? 'FT ${p.txId ?? '-'} · held by ${repo.memberName(p.heldById)}'
-        : 'Recorded by ${repo.memberName(p.recordedById)} · held by ${repo.memberName(p.heldById)}';
+    final meta = [
+      if (showDriver && own != null) own.driverName,
+      p.source == PaymentSource.momo
+          ? 'FT ${p.txId ?? '-'} · held by ${repo.memberName(p.heldById)}'
+          : 'Recorded by ${repo.memberName(p.recordedById)} · held by ${repo.memberName(p.heldById)}',
+    ].join(' · ');
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -840,7 +1032,9 @@ class _PaymentRowTile extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                      p.forDate != null
+                      p.forAssignmentId != null
+                          ? 'Pays his days on ${earlierPlate ?? 'an earlier bike'} first (picked by the team)'
+                          : p.forDate != null
                           ? 'Counts for ${shortDate(p.forDate!)} first (picked by the team)'
                           : 'Pays arrears first, oldest first (picked by the team)',
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Palette.ink),
@@ -870,11 +1064,13 @@ class _PaymentRowTile extends StatelessWidget {
               'day' => onPickDay(),
               'arrears' => onForArrears(),
               'auto' => onAutomatic(),
+              'earlier' => onEarlierBike(),
               _ => onRemove(),
             },
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'day', child: Text('Count for a day…')),
               const PopupMenuItem(value: 'arrears', child: Text('Count for arrears…')),
+              if (hadEarlier) const PopupMenuItem(value: 'earlier', child: Text('Count for an earlier bike…')),
               if (p.placedByTeam) const PopupMenuItem(value: 'auto', child: Text('Place automatically')),
               const PopupMenuItem(
                 value: 'remove',
