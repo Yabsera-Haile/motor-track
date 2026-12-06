@@ -11,7 +11,7 @@ double _contrast(Color a, Color b) {
 
 void main() {
   test('solid = a result; outline only = nothing paid yet', () {
-    for (final c in [DayCell.ok, DayCell.late, DayCell.missPaid, DayCell.miss]) {
+    for (final c in [DayCell.ok, DayCell.late, DayCell.missPaid]) {
       expect(dayLook(c).line, isNull, reason: '$c is a solid square');
     }
     for (final c in [DayCell.due, DayCell.none]) {
@@ -20,11 +20,23 @@ void main() {
     }
   });
 
-  test('missed (unpaid) is red, paid after cutoff is rust, and they are easy to tell apart', () {
-    expect(dayLook(DayCell.miss).fill, Palette.missed);
+  test('missed (unpaid) is light red in a vibrant red outline, a little bolder than the others', () {
+    final l = dayLook(DayCell.miss);
+    expect(l.fill, Palette.missedFill);
+    expect(l.line, Palette.missedLine);
+    expect(l.number, Palette.bad);
+    final b = dayDecoration(DayCell.miss, radius: 8).border! as Border;
+    expect(b.top.color, Palette.missedLine);
+    expect(b.top.width, 2.0);
+    // The outline stands out from the light red inside and from the white page.
+    expect(_contrast(Palette.missedLine, Palette.missedFill), greaterThan(2.5));
+    expect(_contrast(Palette.missedLine, Palette.surface), greaterThan(3.5));
+  });
+
+  test('paid after cutoff is solid rust, easy to tell from missed and from late', () {
     expect(dayLook(DayCell.missPaid).fill, Palette.paidAfterCutoff);
-    // Darker as well as browner, so they differ without colour too.
-    expect(_contrast(Palette.missed, Palette.paidAfterCutoff), greaterThan(1.4));
+    expect(dayLook(DayCell.missPaid).line, isNull);
+    expect(_contrast(Palette.paidAfterCutoff, Palette.missedFill), greaterThan(4.5));
     expect(_contrast(Palette.paidAfterCutoff, Palette.late), greaterThan(3));
   });
 

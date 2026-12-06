@@ -1,6 +1,7 @@
 // How a day looks everywhere a day is drawn as a square: the vehicle page, the
 // home cards, the reports, the manager screens and the website. Solid fill = a
-// result; outline only = nothing paid yet (due, or nothing due).
+// result; light red in a red outline = missed; outline only on white = nothing
+// paid yet (due, or nothing due).
 // Shared with the website, so it must not import repo/reader/push code.
 import 'package:flutter/material.dart';
 
@@ -14,7 +15,7 @@ DayLook dayLook(DayCell c) => switch (c) {
   DayCell.ok => (fill: Palette.ok, number: Colors.white, line: null),
   DayCell.late => (fill: Palette.late, number: Palette.ink, line: null),
   DayCell.missPaid => (fill: Palette.paidAfterCutoff, number: Colors.white, line: null),
-  DayCell.miss => (fill: Palette.missed, number: Colors.white, line: null),
+  DayCell.miss => (fill: Palette.missedFill, number: Palette.bad, line: Palette.missedLine),
   // Half amber, half white (see [dayDecoration]).
   DayCell.part => (fill: Palette.late, number: Palette.ink, line: Palette.lateLine),
   DayCell.excused => (fill: Palette.excused, number: Palette.excusedInk, line: Palette.excusedInk),
@@ -51,7 +52,17 @@ BoxDecoration dayDecoration(DayCell c, {required double radius, double lineWidth
             stops: [0, 0.5, 0.5, 1],
           )
         : null,
-    border: l.line == null ? null : Border.all(color: l.line!, width: c == DayCell.excused ? 1 : lineWidth),
+    border: l.line == null
+        ? null
+        // The excused outline stays thin; the missed one is a little bolder so it stands out.
+        : Border.all(
+            color: l.line!,
+            width: switch (c) {
+              DayCell.excused => 1,
+              DayCell.miss => lineWidth + 0.5,
+              _ => lineWidth,
+            },
+          ),
   );
 }
 
