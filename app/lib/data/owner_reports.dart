@@ -3,6 +3,7 @@
 // anyone else, and a manager's app never asks.
 import '../format.dart';
 import 'models.dart';
+import 'spells.dart';
 
 int _i(Object? v) => (v as num?)?.toInt() ?? 0;
 int? _n(Object? v) => (v as num?)?.toInt();
@@ -37,6 +38,9 @@ class PeriodRow {
     this.forgivenDays = 0,
     this.postponedDays = 0,
     this.forgivenAmount = 0,
+    this.spell,
+    this.currentDriverName,
+    this.parts = const [],
   });
 
   final String vehicleId;
@@ -55,16 +59,29 @@ class PeriodRow {
   final int onTimeStreak;
   final int forgivenDays, postponedDays, forgivenAmount;
 
+  /// For one driver's part of a bike's row: who, and when.
+  final ReportSpell? spell;
+
+  /// Who drives the bike now (bike rows); null: nobody.
+  final String? currentDriverName;
+
+  /// The same figures for each driver of the period, newest first. They add
+  /// up to the bike's. Empty from servers before 0.12.0.
+  final List<PeriodRow> parts;
+
   /// Days whose outcome is known (on time, late, partial or missed). Rest, excused and still-open days don't count.
   int get settled => onTime + late + partial + missed;
 
-  factory PeriodRow.fromJson(Map<String, dynamic> j) => PeriodRow(
-    vehicleId: j['vehicle_id'] as String,
-    plate: j['plate'] as String,
+  /// A bike's row; [bike] is set when parsing one of its parts.
+  factory PeriodRow.fromJson(Map<String, dynamic> j, {PeriodRow? bike}) => PeriodRow(
+    vehicleId: bike?.vehicleId ?? j['vehicle_id'] as String,
+    plate: bike?.plate ?? j['plate'] as String,
     driverName: j['driver_name'] as String,
     isActive: j['is_active'] as bool? ?? true,
-    start: parseDate(j['period_start'] as String),
-    end: parseDate(j['period_end'] as String),
+    start: bike?.start ?? parseDate(j['period_start'] as String),
+    end: bike?.end ?? parseDate(j['period_end'] as String),
+    spell: bike == null ? null : ReportSpell.fromJson(j),
+    currentDriverName: j['current_driver_name'] as String?,
     daysDue: _i(j['days_due']),
     onTime: _i(j['on_time']),
     late: _i(j['late']),
@@ -86,6 +103,47 @@ class PeriodRow {
     forgivenDays: _i(j['forgiven_days']),
     postponedDays: _i(j['postponed_days']),
     forgivenAmount: _i(j['forgiven_amount']),
+  );
+
+  /// A bike's row with its drivers' parts.
+  static PeriodRow parse(Map<String, dynamic> j) {
+    final bike = PeriodRow.fromJson(j);
+    final parts = [
+      for (final p in (j['parts'] as List? ?? const [])) PeriodRow.fromJson((p as Map).cast(), bike: bike),
+    ];
+    return parts.isEmpty ? bike : bike._withParts(parts);
+  }
+
+  PeriodRow _withParts(List<PeriodRow> parts) => PeriodRow(
+    vehicleId: vehicleId,
+    plate: plate,
+    driverName: driverName,
+    isActive: isActive,
+    start: start,
+    end: end,
+    daysDue: daysDue,
+    onTime: onTime,
+    late: late,
+    partial: partial,
+    missed: missed,
+    stillOpen: stillOpen,
+    expected: expected,
+    collected: collected,
+    arrearsAddedDays: arrearsAddedDays,
+    arrearsAddedAmount: arrearsAddedAmount,
+    arrearsPaidDays: arrearsPaidDays,
+    arrearsPaidAmount: arrearsPaidAmount,
+    arrearsEndAmount: arrearsEndAmount,
+    arrearsEndDays: arrearsEndDays,
+    arrearsOldestDay: arrearsOldestDay,
+    arrearsOldestAgeDays: arrearsOldestAgeDays,
+    avgDaysToClear: avgDaysToClear,
+    onTimeStreak: onTimeStreak,
+    forgivenDays: forgivenDays,
+    postponedDays: postponedDays,
+    forgivenAmount: forgivenAmount,
+    currentDriverName: currentDriverName,
+    parts: parts,
   );
 }
 
@@ -120,7 +178,8 @@ List<FleetPeriod> fleetByPeriod(List<PeriodRow> rows) {
   ];
 }
 
-/// One driver over the whole range, for the ranking.
+/// One driver on one bike over the whole range, for the ranking: his own
+/// days only (an assignment), never mixed with the bike's other drivers.
 class DriverTotal {
   const DriverTotal(this.rows);
   final List<PeriodRow> rows;
@@ -129,7 +188,11 @@ class DriverTotal {
   String get vehicleId => _first.vehicleId;
   String get plate => _first.plate;
   String get driverName => _first.driverName;
-  bool get isActive => _first.isActive;
+  bool get isActive => _first.isActive && (spell?.isCurrent ?? true);
+
+  /// Who and when (null from servers before 0.12.0: then it's the whole bike).
+  ReportSpell? get spell => _first.spell;
+  String? get assignmentId => spell?.assignmentId;
   int _sum(int Function(PeriodRow) f) => rows.fold(0, (t, r) => t + f(r));
   int get onTime => _sum((r) => r.onTime);
   int get late => _sum((r) => r.late);
@@ -151,7 +214,13 @@ class DriverTotal {
 List<DriverTotal> rankDrivers(List<PeriodRow> rows) {
   final by = <String, List<PeriodRow>>{};
   for (final r in rows) {
-    (by[r.vehicleId] ??= []).add(r);
+    if (r.parts.isEmpty) {
+      (by[r.vehicleId] ??= []).add(r);
+    } else {
+      for (final p in r.parts) {
+        (by[p.spell!.assignmentId] ??= []).add(p);
+      }
+    }
   }
   return [for (final v in by.values) DriverTotal(v)]..sort((a, b) {
     final pa = a.onTimePct ?? -1, pb = b.onTimePct ?? -1;

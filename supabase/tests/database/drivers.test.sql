@@ -324,6 +324,72 @@ select is((select jsonb_agg(jsonb_build_object('name', y ->> 'name', 'start', y 
   '[{"name": "Tom", "start": "2026-11-10", "end": null, "days": 4},
     {"name": "Sam", "start": "2026-11-02", "end": "2026-11-08", "days": 2}]'::jsonb,
   'a bike''s driver history: names, dates, days owed');
+
+-- ------------------------------------------------------------ reports by driver (20261209000000)
+-- Mon 16 Nov. TD 912 S: Paul 2–9, Jean 10–11, Moses from 12. Each driver's
+-- days are shown under his own name, with his own percentages.
+create function pg_temp.mrow(p_from date, p_to date, p_plate text) returns jsonb language sql as $$
+  select x from jsonb_array_elements(public.manager_report(p_from, p_to)) x where x ->> 'plate' = p_plate $$;
+select is((select jsonb_agg(jsonb_build_object('name', d ->> 'name', 'state', d ->> 'state',
+                                               'from', d ->> 'shown_from', 'to', d ->> 'shown_to'))
+           from jsonb_array_elements(pg_temp.mrow('2026-11-02', '2026-11-16', 'TD 912 S') -> 'drivers') d),
+  '[{"name": "Moses", "state": "current", "from": "2026-11-12", "to": "2026-11-16"},
+    {"name": "Jean", "state": "former", "from": "2026-11-10", "to": "2026-11-11"},
+    {"name": "Paul", "state": "former", "from": "2026-11-02", "to": "2026-11-09"}]'::jsonb,
+  'manager report: a bike lists each driver of the period, newest first, dates clipped to it');
+select is((select jsonb_build_object('on_time', d -> 'on_time_pct', 'missed', d -> 'missed_pct', 'days', d -> 'days')
+           from jsonb_array_elements(pg_temp.mrow('2026-11-02', '2026-11-16', 'TD 912 S') -> 'drivers') d
+           where d ->> 'name' = 'Jean'),
+  '{"on_time": 50, "missed": 50, "days": 2}'::jsonb, '... each with his own on-time and missed rates');
+select is((select jsonb_build_object('on_time', d -> 'on_time_pct', 'missed', d -> 'missed_pct')
+           from jsonb_array_elements(pg_temp.mrow('2026-11-02', '2026-11-16', 'TD 912 S') -> 'drivers') d
+           where d ->> 'name' = 'Paul'),
+  '{"on_time": 100, "missed": 0}'::jsonb, '... never mixed with the others''');
+select is((select jsonb_build_object('only', r ->> 'driver_name', 'now', r ->> 'current_driver_name',
+                                     'drivers', jsonb_array_length(r -> 'drivers'))
+           from pg_temp.mrow('2026-11-02', '2026-11-08', 'TD 912 S') r),
+  '{"only": "Paul", "now": "Moses", "drivers": 1}'::jsonb,
+  'a period wholly before the handovers: one driver, the one who drove (the current one is named apart)');
+select is((select jsonb_agg(d ->> 'name') from jsonb_array_elements(pg_temp.mrow('2026-11-12', '2026-11-16', 'TD 912 S') -> 'drivers') d),
+  '["Moses", "Jean"]'::jsonb, 'a former driver who paid back in the period is listed (with no days in it)');
+select is((select d ->> 'shown_from' from jsonb_array_elements(pg_temp.mrow('2026-11-12', '2026-11-16', 'TD 912 S') -> 'drivers') d
+           where d ->> 'name' = 'Jean'), null, '... no days in the period');
+select is((select jsonb_build_object('only', r ->> 'driver_name', 'drivers', jsonb_array_length(r -> 'drivers'))
+           from pg_temp.mrow('2026-11-10', '2026-11-16', 'TD 777') r),
+  '{"only": "Tom", "drivers": 1}'::jsonb, 'one driver in the period: the bike reads as before');
+select is((select jsonb_agg(p -> 'assignment_id' order by o)
+           from jsonb_array_elements(pg_temp.mrow('2026-11-02', '2026-11-16', 'TD 912 S') -> 'weekly') with ordinality w(x, n),
+                jsonb_array_elements(w.x -> 'parts') with ordinality q(p, o)
+           where w.x ->> 'week' = '2026-11-09'),
+  jsonb_build_array(pg_temp.asg('Moses', 2), pg_temp.asg('Jean', 2), pg_temp.asg('Paul', 2)),
+  'a week shared by drivers: one part of the bar each, newest first');
+select is((select count(*)::int from jsonb_array_elements(pg_temp.mrow('2026-11-02', '2026-11-16', 'TD 777') -> 'weekly')),
+  3, 'every week of the period has a bar, idle or not');
+
+select pg_temp.as_phone(1);
+-- Owners: each week's bike row splits into parts, and the parts add up to the bike.
+select is((select count(*)::int from jsonb_array_elements(public.owner_report('2026-11-02', '2026-11-16', 'week')) r
+           where (r ->> 'collected')::int <> (select coalesce(sum((p ->> 'collected')::int), 0) from jsonb_array_elements(r -> 'parts') p)
+              or (r ->> 'expected')::int <> (select coalesce(sum((p ->> 'expected')::int), 0) from jsonb_array_elements(r -> 'parts') p)),
+  0, 'owner report, by week: a bike''s money and days due are the sum of its drivers''');
+select is((select count(*)::int from jsonb_array_elements(public.owner_report('2026-11-01', '2026-11-30', 'month')) r
+           where (r ->> 'collected')::int <> (select coalesce(sum((p ->> 'collected')::int), 0) from jsonb_array_elements(r -> 'parts') p)),
+  0, '... and by month');
+select is((select jsonb_agg(p ->> 'driver_name') from jsonb_array_elements(public.owner_report('2026-11-02', '2026-11-08', 'week')) r,
+                                                    jsonb_array_elements(r -> 'parts') p
+           where r ->> 'plate' = 'TD 912 S'),
+  '["Paul"]'::jsonb, 'owner report: the week before the handovers is Paul''s');
+select is((select r ->> 'driver_name' from jsonb_array_elements(public.owner_report('2026-11-02', '2026-11-08', 'week')) r
+           where r ->> 'plate' = 'TD 912 S'), 'Paul', '... and old apps see his name too');
+select is((select jsonb_build_object('on_time', p -> 'on_time', 'missed', p -> 'missed')
+           from jsonb_array_elements(public.owner_report('2026-11-09', '2026-11-15', 'week')) r, jsonb_array_elements(r -> 'parts') p
+           where r ->> 'plate' = 'TD 912 S' and p ->> 'driver_name' = 'Jean'),
+  '{"on_time": 1, "missed": 1}'::jsonb, 'owner report: a driver''s own days');
+
+select pg_temp.as_phone(3);
+select is((select array_agg(k order by k) from pg_temp.keys(public.manager_report('2026-11-02', '2026-11-16')) k
+           where k ~ '(amount|credit|paid|expected|collected|sent|received|written|rwf|owed)'),
+  null, 'manager report: the new driver rows and bar parts carry no amounts');
 select pg_temp.as_phone(1);
 
 select * from finish();

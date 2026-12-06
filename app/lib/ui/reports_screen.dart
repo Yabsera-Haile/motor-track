@@ -9,6 +9,7 @@ import '../data/report.dart';
 import '../data/repo.dart';
 import '../format.dart';
 import '../theme.dart';
+import 'report_card.dart';
 import 'payment_reports_screen.dart';
 import 'deposits_screen.dart' show DepositRow;
 import 'record_deposit_sheet.dart';
@@ -194,6 +195,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             dataPeriod,
             only: _only,
             owed: {for (final v in _repo.vehicles) v.id: _repo.today[v.id]?.overdue ?? 0},
+            assignments: _repo.assignments,
           );
     final deposits = data == null || dataPeriod == null ? null : DepositsReport.build(data, dataPeriod);
     final current = dataPeriod == _period;
@@ -531,6 +533,8 @@ class _ByVehicle extends StatelessWidget {
   );
 }
 
+/// A bike: collected against expected for the whole bike, and, when several
+/// drivers drove it in the period, a row for each with his own figures.
 class _VehicleBar extends StatelessWidget {
   const _VehicleBar({required this.row, required this.repo});
   final VehicleTotals row;
@@ -540,11 +544,15 @@ class _VehicleBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final v = row.vehicle;
     final rate = row.rate;
+    final today = kigaliToday();
     final open = repo.vehicleById(v.id) == null
         ? null
-        : () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute<void>(builder: (_) => VehicleDetailScreen(repo: repo, vehicleId: v.id)));
+        : () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => VehicleDetailScreen(repo: repo, vehicleId: v.id),
+            ),
+          );
+    final header = row.header;
     return InkWell(
       onTap: open,
       borderRadius: BorderRadius.circular(8),
@@ -553,24 +561,14 @@ class _VehicleBar extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(v.plate, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    v.isActive ? v.driverName : '${v.driverName} · switched off',
-                    style: const TextStyle(fontSize: 13, color: Palette.ink2),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Text(
-                  rate == null ? '–' : '$rate%',
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, fontFeatures: tabular),
-                ),
-              ],
+            SpellTitle(
+              header: header,
+              titleSize: 14,
+              switchedOff: !v.isActive && row.currentDriverName != null,
+              trailing: Text(
+                rate == null ? '–' : '$rate%',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, fontFeatures: tabular),
+              ),
             ),
             const SizedBox(height: 8),
             ClipRRect(
@@ -584,6 +582,23 @@ class _VehicleBar extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text('${rwf(row.collected)} of ${rwf(row.expected)} RWF', style: _small),
+            if (row.drivers.length >= 2) ...[
+              const SizedBox(height: 8),
+              for (final d in row.drivers)
+                SpellRow(
+                  spell: d.spell,
+                  today: today,
+                  figures: d.expected == 0 && d.collected == 0
+                      ? const []
+                      : [
+                          ('Collected', pctOrDash(d.rate), false),
+                          ('On time', pctOrDash(d.onTimePct), false),
+                          ('Late', pctOrDash(d.latePct), false),
+                          ('Missed', pctOrDash(d.missedPct), d.missed > 0),
+                        ],
+                  note: d.expected == 0 && d.collected == 0 ? null : '${rwf(d.collected)} of ${rwf(d.expected)} RWF',
+                ),
+            ],
           ],
         ),
       ),

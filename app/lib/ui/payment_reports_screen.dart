@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import '../data/card_state.dart' show DayCell, dayCell;
 import '../data/owner_reports.dart';
 import '../data/repo.dart';
+import '../data/spells.dart';
 import '../format.dart';
 import '../theme.dart';
+import 'report_card.dart' show SpellTag;
 
 /// Reports → Payment reports (owners and members): the fleet week over week,
 /// drivers ranked by on-time rate, a driver's detail, and arrears.
@@ -229,8 +231,19 @@ class _RankingTab extends StatelessWidget {
             child: ListTile(
               onTap: () => onOpen(d),
               leading: CircleAvatar(child: Text('${i + 1}')),
-              title: Text('${d.plate} · ${d.driverName}${d.isActive ? '' : ' (off)'}'),
+              title: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      '${d.plate} · ${d.driverName}${d.isActive || d.spell?.isFormer == true ? '' : ' (off)'}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (d.spell != null && !d.spell!.isCurrent) ...[const SizedBox(width: 8), SpellTag(d.spell!.tag)],
+                ],
+              ),
               subtitle: Text(
+                '${d.spell == null ? '' : '${d.spell!.spanText(kigaliToday())} · '}'
                 '${d.onTime} on time · ${d.late} late · ${d.partial} partial · ${d.missed} missed'
                 ' · streak ${d.onTimeStreak}'
                 '${d.forgivenDays + d.postponedDays > 0 ? ' · excused ${d.forgivenDays} forgiven, ${d.postponedDays} postponed' : ''}',
@@ -315,7 +328,21 @@ class DriverReportScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
         children: [
-          Text(d.driverName, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+          Row(
+            children: [
+              Flexible(
+                child: Text(d.driverName, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+              ),
+              if (d.spell != null) ...[const SizedBox(width: 8), SpellTag(d.spell!.tag)],
+            ],
+          ),
+          if (d.spell != null)
+            Text(
+              d.spell!.endDate == null
+                  ? '${d.plate} · ${d.spell!.spanText(kigaliToday())}'
+                  : 'Drove ${d.plate} ${dayRange(d.spell!.startDate, d.spell!.endDate!)}',
+              style: const TextStyle(fontSize: 13, color: Palette.ink2),
+            ),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -332,7 +359,7 @@ class DriverReportScreen extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           FutureBuilder(
-            future: repo.ledgerDays(d.vehicleId, from, to),
+            future: repo.ledgerDays(d.vehicleId, from, to, assignmentId: d.assignmentId),
             builder: (context, snap) {
               final days = snap.data;
               if (days == null) return const SizedBox(height: 40);

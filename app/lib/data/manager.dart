@@ -5,6 +5,7 @@ import '../format.dart';
 import 'card_state.dart';
 import 'excuses.dart';
 import 'models.dart';
+import 'spells.dart';
 
 /// One day, as the manager_* functions return it.
 class ManagerDay {
@@ -264,6 +265,55 @@ List<DayCell> managerLastSeven(List<ManagerDay> days, DateTime today) {
 
 DayCell cellForManagerStatus(DueStatus s) => dayCell(s);
 
+/// Percentages of one driver's days (or a whole bike's) in a report.
+class ManagerRates {
+  const ManagerRates({this.onTimePct, this.latePct, this.partialPct, this.missedPct, this.collectionPct});
+  final int? onTimePct;
+  final int? latePct;
+  final int? partialPct;
+  final int? missedPct;
+  final int? collectionPct;
+
+  factory ManagerRates.fromJson(Map<String, dynamic> j) => ManagerRates(
+    onTimePct: (j['on_time_pct'] as num?)?.toInt(),
+    latePct: (j['late_pct'] as num?)?.toInt(),
+    partialPct: (j['partial_pct'] as num?)?.toInt(),
+    missedPct: (j['missed_pct'] as num?)?.toInt(),
+    collectionPct: (j['collection_pct'] as num?)?.toInt(),
+  );
+}
+
+/// One driver of a bike in the report's period, with his own percentages.
+class ManagerReportDriver {
+  const ManagerReportDriver({required this.spell, this.rates = const ManagerRates(), this.days = 0});
+  final ReportSpell spell;
+  final ManagerRates rates;
+
+  /// His days due in the period.
+  final int days;
+
+  factory ManagerReportDriver.fromJson(Map<String, dynamic> j) => ManagerReportDriver(
+    spell: ReportSpell.fromJson(j),
+    rates: ManagerRates.fromJson(j),
+    days: (j['days'] as num?)?.toInt() ?? 0,
+  );
+}
+
+/// One week of a bike's bar chart: the bike's rate, and each driver's share
+/// of it (newest driver first), so the parts stack up to the bar.
+class ManagerWeek {
+  const ManagerWeek(this.week, this.collectionPct, [this.parts = const []]);
+
+  /// Its Monday.
+  final DateTime week;
+
+  /// Null: nothing was due that week (no driver, or rest days only).
+  final int? collectionPct;
+  final List<(String, int)> parts;
+
+  bool get idle => collectionPct == null;
+}
+
 /// A row of the manager's report (manager_report()): percentages only.
 class ManagerReportRow {
   const ManagerReportRow({
@@ -271,29 +321,54 @@ class ManagerReportRow {
     required this.plate,
     required this.driverName,
     required this.isActive,
+    this.currentDriverName,
     this.onTimePct,
     this.latePct,
     this.missedPct,
     this.collectionPct,
     this.weekly = const [],
+    this.drivers = const [],
   });
 
   final String vehicleId;
   final String plate;
+
+  /// The period's only driver, else the current one (what older apps showed).
   final String driverName;
+
+  /// Who drives it now; null: nobody.
+  final String? currentDriverName;
   final bool isActive;
+
+  /// The whole bike. Shown only when one driver drove it in the period: rates
+  /// are never mixed across drivers.
   final int? onTimePct;
   final int? latePct;
   final int? missedPct;
   final int? collectionPct;
+  final List<ManagerWeek> weekly;
 
-  /// (Monday of the week, collection rate %).
-  final List<(DateTime, int?)> weekly;
+  /// Each driver in the period, newest first.
+  final List<ManagerReportDriver> drivers;
+
+  /// No driver rows: an older server (its label as before), or nobody drove it.
+  SpellHeader get header => drivers.isEmpty
+      ? SpellHeader(
+          title: driverName.isEmpty ? plate : '$plate · $driverName',
+          line: driverName.isEmpty ? 'No driver now' : null,
+        )
+      : SpellHeader.of(plate, [for (final d in drivers) d.spell], currentDriverName);
+
+  /// The rates to show at the top: the single driver's own, or the bike's.
+  ManagerRates get topRates => drivers.length == 1
+      ? drivers.single.rates
+      : ManagerRates(onTimePct: onTimePct, latePct: latePct, missedPct: missedPct, collectionPct: collectionPct);
 
   factory ManagerReportRow.fromJson(Map<String, dynamic> j) => ManagerReportRow(
     vehicleId: j['vehicle_id'] as String,
     plate: j['plate'] as String,
     driverName: j['driver_name'] as String,
+    currentDriverName: j['current_driver_name'] as String?,
     isActive: j['is_active'] as bool? ?? true,
     onTimePct: (j['on_time_pct'] as num?)?.toInt(),
     latePct: (j['late_pct'] as num?)?.toInt(),
@@ -301,8 +376,12 @@ class ManagerReportRow {
     collectionPct: (j['collection_pct'] as num?)?.toInt(),
     weekly: [
       for (final w in (j['weekly'] as List? ?? const []))
-        (parseDate((w as Map)['week'] as String), (w['collection_pct'] as num?)?.toInt()),
+        ManagerWeek(parseDate((w as Map)['week'] as String), (w['collection_pct'] as num?)?.toInt(), [
+          for (final p in (w['parts'] as List? ?? const []))
+            ((p as Map)['assignment_id'] as String, (p['collection_pct'] as num?)?.toInt() ?? 0),
+        ]),
     ],
+    drivers: [for (final d in (j['drivers'] as List? ?? const [])) ManagerReportDriver.fromJson((d as Map).cast())],
   );
 }
 
