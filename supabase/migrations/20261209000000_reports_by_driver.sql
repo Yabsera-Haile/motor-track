@@ -6,14 +6,20 @@
 -- owner_report() also return one entry per assignment inside each bike, and
 -- on-time / late / missed are worked out per assignment, never across drivers.
 --
+-- Collected is now, everywhere: what was paid FOR the period's days (whenever
+-- it was sent) / what those days owed. Before, it was the money sent during
+-- the period (money for earlier days and credit included), so a period with
+-- an unpaid day could still show 100%. A day can't be paid more than it owed,
+-- so now it can't.
+--
 -- Old apps keep working: every key they read is still there. driver_name is
 -- now the period's only driver when there was one (else the current driver).
 
 -- The assignments a report shows for a bike in a period, newest first:
 -- everyone who drove it then, its current driver when the period runs up to
--- today (even before his first day), and anyone whose money reached it in the
--- period (a former driver paying back). So a bike's money in a period is
--- always the sum of these. A period wholly in the past shows only who drove.
+-- today (even before his first day), and anyone who sent money for it in the
+-- period (a former driver paying back, listed with no days). A period wholly
+-- in the past shows only who drove (and who paid back).
 -- shown_from / shown_to: his days inside the period; null when he had none.
 create function private.report_spells(p_vehicle uuid, p_from date, p_to date)
 returns table (assignment_id uuid, driver_id uuid, driver_name text, start_date date, end_date date,
@@ -87,10 +93,14 @@ begin
     and l.day between bs and ee;
 
   r := r || jsonb_build_object(
-    -- Money sent in the period that reached this bike's (or this driver's) days, plus credit left on it.
-    'collected', coalesce((select sum(x.amount) from public.v_payment_parts x
-                           where x.vehicle_id = p_vehicle and (p_assignment is null or x.assignment_id = p_assignment)
-                             and private.local_date(x.paid_at) between bs and ee), 0),
+    -- What was paid for the period's days (whenever it was sent); never more than they owed.
+    'collected', coalesce((select sum(l.amount_paid) from public.v_day_ledger l
+                           where l.vehicle_id = p_vehicle and (p_assignment is null or l.assignment_id = p_assignment)
+                             and l.kind = 'due' and l.day between bs and ee), 0),
+    -- Money sent in the period (for any day, or left as credit): only to show a paid-back amount.
+    'received', coalesce((select sum(x.amount) from public.v_payment_parts x
+                          where x.vehicle_id = p_vehicle and (p_assignment is null or x.assignment_id = p_assignment)
+                            and private.local_date(x.paid_at) between bs and ee), 0),
     'arrears_added_days', (select count(*) from public.v_day_ledger l
                            where l.vehicle_id = p_vehicle and (p_assignment is null or l.assignment_id = p_assignment)
                              and l.became_arrears_at >= t0 and l.became_arrears_at < t1),
@@ -185,13 +195,9 @@ create or replace function public.manager_report(p_from date, p_to date) returns
 language sql stable security definer set search_path = '' as $$
   with days as (
     select d.vehicle_id, d.assignment_id, d.due_date, d.status,
-           d.amount_due + coalesce(d.written_off_amount, 0) as amount_due
+           d.amount_due + coalesce(d.written_off_amount, 0) as amount_due, d.amount_paid
     from public.v_dues d
     where d.kind = 'due' and d.due_date between p_from and least(p_to, private.today())
-  ), money as (
-    select x.vehicle_id, x.assignment_id, private.local_date(x.paid_at) as day, x.amount
-    from public.v_payment_parts x
-    where private.local_date(x.paid_at) between p_from and least(p_to, private.today())
   ), bikes as (
     select v.id, v.plate, cd.name as current_name, ca.is_active is true as is_active
     from public.vehicles v
@@ -210,7 +216,7 @@ language sql stable security definer set search_path = '' as $$
       (select count(*) from days where days.assignment_id = s.assignment_id and status = 'partial') as partial,
       (select count(*) from days where days.assignment_id = s.assignment_id and status = 'missed') as missed,
       (select sum(amount_due) from days where days.assignment_id = s.assignment_id) as expected,
-      (select sum(amount) from money where money.assignment_id = s.assignment_id) as collected
+      (select sum(amount_paid) from days where days.assignment_id = s.assignment_id) as collected
     from spells s
   ), per_bike as (
     select b.*,
@@ -220,7 +226,7 @@ language sql stable security definer set search_path = '' as $$
       (select count(*) from days where days.vehicle_id = b.id and status = 'partial') as partial,
       (select count(*) from days where days.vehicle_id = b.id and status = 'missed') as missed,
       (select sum(amount_due) from days where days.vehicle_id = b.id) as expected,
-      (select sum(amount) from money where money.vehicle_id = b.id) as collected,
+      (select sum(amount_paid) from days where days.vehicle_id = b.id) as collected,
       (select min(s.driver_name) from spells s where s.vehicle_id = b.id having count(*) = 1) as only_name
     from bikes b
   )
@@ -242,6 +248,8 @@ language sql stable security definer set search_path = '' as $$
                'assignment_id', s.assignment_id, 'driver_id', s.driver_id, 'name', s.driver_name,
                'start_date', s.start_date, 'end_date', s.end_date,
                'shown_from', s.shown_from, 'shown_to', s.shown_to, 'state', s.state, 'days', s.n,
+               -- No days in the period, listed because he paid back money in it.
+               'payback_only', s.n = 0 and s.shown_from is null and s.state <> 'current',
                'on_time_pct', case when s.n > 0 then round(100.0 * s.on_time / s.n)::int end,
                'late_pct', case when s.n > 0 then round(100.0 * s.late / s.n)::int end,
                'partial_pct', case when s.n > 0 then round(100.0 * s.partial / s.n)::int end,
@@ -250,8 +258,8 @@ language sql stable security definer set search_path = '' as $$
                                       then round(100.0 * coalesce(s.collected, 0) / s.expected)::int end)
              order by s.start_date desc)
       from per_spell s where s.vehicle_id = b.id), '[]'::jsonb),
-    -- Every week of the period since the bike's first driver (idle ones too). parts: each driver's share of
-    -- the week's rate, so the parts stack up to the week's bar.
+    -- Every week of the period since the bike's first driver (idle ones too): paid for the week's days /
+    -- what they owed. parts: each driver's share (by whose days they were), stacking up to the week's bar.
     'weekly', coalesce((
       select jsonb_agg(jsonb_build_object(
                'week', w.week,
@@ -260,17 +268,17 @@ language sql stable security definer set search_path = '' as $$
                  select jsonb_agg(jsonb_build_object('assignment_id', m.assignment_id,
                                                      'collection_pct', round(100.0 * m.amount / w.expected)::int)
                                   order by m.start_date desc)
-                 from (select mm.assignment_id, a.start_date, sum(mm.amount) as amount
-                       from money mm join public.assignments a on a.id = mm.assignment_id
-                       where mm.vehicle_id = b.id and date_trunc('week', mm.day)::date = w.week
-                       group by mm.assignment_id, a.start_date) m), '[]'::jsonb) else '[]'::jsonb end)
+                 from (select dd.assignment_id, a.start_date, sum(dd.amount_paid) as amount
+                       from days dd join public.assignments a on a.id = dd.assignment_id
+                       where dd.vehicle_id = b.id and date_trunc('week', dd.due_date)::date = w.week
+                       group by dd.assignment_id, a.start_date) m), '[]'::jsonb) else '[]'::jsonb end)
              order by w.week)
       from (
         select g::date as week,
                coalesce((select sum(dd.amount_due) from days dd
                          where dd.vehicle_id = b.id and date_trunc('week', dd.due_date)::date = g::date), 0) as expected,
-               coalesce((select sum(mm.amount) from money mm
-                         where mm.vehicle_id = b.id and date_trunc('week', mm.day)::date = g::date), 0) as collected
+               coalesce((select sum(dd.amount_paid) from days dd
+                         where dd.vehicle_id = b.id and date_trunc('week', dd.due_date)::date = g::date), 0) as collected
         -- From the bike's first driver (weeks before it existed aren't idle).
         from generate_series(date_trunc('week', greatest(p_from, (select min(a.start_date) from public.assignments a
                                                                    where a.vehicle_id = b.id and not a.vehicle_deleted))::timestamp),

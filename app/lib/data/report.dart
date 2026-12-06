@@ -157,6 +157,7 @@ class ReportDue {
     this.excuseKind,
     this.paidLaterAt,
     this.assignmentId,
+    this.amountPaid = 0,
   });
 
   final String vehicleId;
@@ -164,7 +165,11 @@ class ReportDue {
   /// Whose day it was (null from servers before 0.11.0).
   final String? assignmentId;
   final DateTime day;
+  /// What the day owed (a written-off part included: it was owed, then forgiven).
   final int amountDue;
+
+  /// What has been paid for this day so far, whenever it was sent (never more than [amountDue]).
+  final int amountPaid;
   final DueStatus status;
 
   /// A missed day paid in full later: when.
@@ -178,13 +183,15 @@ class ReportDue {
   final int paidByCutoff;
 
   static const columns =
-      'vehicle_id, assignment_id, due_date, amount_due, status, paid_by_cutoff, excuse_kind, arrears_cleared_at';
+      'vehicle_id, assignment_id, due_date, amount_due, amount_paid, written_off_amount, status, paid_by_cutoff, '
+      'excuse_kind, arrears_cleared_at';
 
   factory ReportDue.fromRow(Map<String, dynamic> r) => ReportDue(
     vehicleId: r['vehicle_id'] as String,
     assignmentId: r['assignment_id'] as String?,
     day: parseDate(r['due_date'] as String),
-    amountDue: (r['amount_due'] as num).toInt(),
+    amountDue: (r['amount_due'] as num).toInt() + ((r['written_off_amount'] as num?)?.toInt() ?? 0),
+    amountPaid: (r['amount_paid'] as num?)?.toInt() ?? 0,
     status: dueStatusFromDb(r['status'] as String),
     paidByCutoff: (r['paid_by_cutoff'] as num).toInt(),
     excuseKind: r['excuse_kind'] as String?,
@@ -258,8 +265,13 @@ class ReportData {
 // ---------------------------------------------------------------------------
 
 /// Figures of one driver's days on a bike in the period (or a whole bike's).
+/// [collected] is what was paid FOR the period's days (whenever it was sent),
+/// so a period with an unpaid day never shows 100%.
 class Tally {
   int collected = 0;
+
+  /// Money he sent in the period, for any day (only to show a paid-back amount).
+  int received = 0;
   int expected = 0;
   int onTime = 0;
   int missed = 0;
@@ -295,7 +307,11 @@ class VehicleTotals {
   SpellHeader get header => drivers.isEmpty
       ? SpellHeader(title: '${vehicle.plate} · ${vehicle.driverName}')
       : SpellHeader.of(vehicle.plate, [for (final d in drivers) d.spell], currentDriverName);
+  /// Paid for the period's days (whenever it was sent), never more than they owed.
   int collected = 0;
+
+  /// Money sent in the period, for any day or kept as credit.
+  int received = 0;
   int expected = 0;
   int missed = 0;
   int late = 0;
@@ -311,7 +327,7 @@ class VehicleTotals {
 
 enum BucketSize { day, week, month }
 
-/// One bar of the "Collected" chart.
+/// One bar of the "Collected" chart: what was paid for its days / what they owed.
 class Bucket {
   Bucket(this.start, this.label);
 
@@ -350,6 +366,9 @@ class CollectionsReport {
   final Map<String, List<DayCell>> calendar;
 
   int get collected => rows.fold(0, (t, r) => t + r.collected);
+
+  /// Money sent in the period by the chosen bikes' drivers, for any day.
+  int get received => rows.fold(0, (t, r) => t + r.received);
   int get expected => rows.fold(0, (t, r) => t + r.expected);
   int get missed => rows.fold(0, (t, r) => t + r.missed);
   int get late => rows.fold(0, (t, r) => t + r.late);
@@ -412,13 +431,14 @@ class CollectionsReport {
         for (final d in r.drivers) d.spell.assignmentId: d,
     };
     for (final p in payments) {
-      rows[p.vehicleId]?.collected += p.amount;
-      tallies[p.assignmentId]?.collected += p.amount;
+      tallies[p.assignmentId]?.received += p.amount;
+      rows[p.vehicleId]?.received += p.amount;
     }
     for (final d in dues) {
       final t = tallies[d.assignmentId];
       if (t != null && !d.isRest && !d.isExcused) {
         t.expected += d.amountDue;
+        t.collected += d.amountPaid;
         if (d.onTime) t.onTime++;
         if (d.missed) t.missed++;
         if (d.partial) t.partial++;
@@ -434,6 +454,7 @@ class CollectionsReport {
         r.forgiven++;
       } else {
         r.expected += d.amountDue;
+        r.collected += d.amountPaid;
       }
       if (d.missed) r.missed++;
       if (d.partial) r.partial++;
@@ -476,11 +497,12 @@ class CollectionsReport {
                 },
         ),
     };
-    for (final p in payments) {
-      if (ids.contains(p.vehicleId)) buckets[startOf(p.day)]?.collected += p.amount;
-    }
     for (final d in dues) {
-      if (ids.contains(d.vehicleId) && !d.isRest) buckets[startOf(d.day)]?.expected += d.amountDue;
+      if (ids.contains(d.vehicleId) && !d.isRest && !d.isExcused) {
+        buckets[startOf(d.day)]
+          ?..expected += d.amountDue
+          ..collected += d.amountPaid;
+      }
     }
 
     final byDay = {for (final d in dues) (d.vehicleId, d.day): d};

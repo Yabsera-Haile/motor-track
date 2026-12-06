@@ -86,8 +86,8 @@ select is(array[pg_temp.week(0, 'arrears_paid_days'), pg_temp.week(0, 'arrears_p
 select is(array[pg_temp.week(0, 'arrears_end_amount'), pg_temp.week(0, 'arrears_end_days'),
                 pg_temp.week(0, 'arrears_oldest_day'), pg_temp.week(0, 'arrears_oldest_age_days')],
   array['9000', '2', '2026-11-04', '5'], 'week 1 ends owing 9,000 over 2 days, the oldest (Wed 4) 5 days old');
-select is(array[pg_temp.week(0, 'collected'), pg_temp.week(0, 'expected'), pg_temp.week(0, 'collection_pct')],
-  array['21000', '30000', '70'], 'week 1: 21,000 of 30,000 collected, 70%');
+select is(array[pg_temp.week(0, 'collected'), pg_temp.week(0, 'expected'), pg_temp.week(0, 'collection_pct'), pg_temp.week(0, 'received')],
+  array['30000', '30000', '100', '21000'], 'week 1: every day is paid now (Wed 4, Thu 5 by Mon 9''s money): 100%; 21,000 was sent that week');
 select is(pg_temp.week(0, 'on_time_streak'), '1', 'week 1 ends on an on-time streak of 1 (Fri; Thu was missed)');
 select is(array[pg_temp.week(0, 'forgiven_days'), pg_temp.week(0, 'postponed_days'), pg_temp.week(0, 'forgiven_amount')],
   array['1', '0', '6000'], 'week 1: 1 forgiven day (6,000), no postponed day');
@@ -101,8 +101,8 @@ select is(array[pg_temp.week(1, 'arrears_paid_days'), pg_temp.week(1, 'arrears_p
 select is(pg_temp.week(1, 'avg_days_to_clear'), '3.7', 'week 2: arrears took 3.7 days on average to clear ((100 h + 76 h) / 2)');
 select is(array[pg_temp.week(1, 'arrears_end_amount'), pg_temp.week(1, 'arrears_oldest_day')], array['0', null],
   'week 2 owes no arrears now');
-select is(array[pg_temp.week(1, 'collected'), pg_temp.week(1, 'collection_pct')], array['15000', '125'],
-  'week 2: 15,000 against 12,000 due so far, 125%');
+select is(array[pg_temp.week(1, 'collected'), pg_temp.week(1, 'collection_pct'), pg_temp.week(1, 'received')], array['6000', '50', '15000'],
+  'week 2: only Mon 9 of its two days is paid, 50%: the 9,000 for last week''s days doesn''t count');
 select is(pg_temp.week(1, 'on_time_streak'), '2', 'the streak skips the excused Sat and the Sun rest day: Fri + Mon');
 
 -- ------------------------------------------------------------------ month

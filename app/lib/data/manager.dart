@@ -285,17 +285,26 @@ class ManagerRates {
 
 /// One driver of a bike in the report's period, with his own percentages.
 class ManagerReportDriver {
-  const ManagerReportDriver({required this.spell, this.rates = const ManagerRates(), this.days = 0});
+  const ManagerReportDriver({
+    required this.spell,
+    this.rates = const ManagerRates(),
+    this.days = 0,
+    this.paybackOnly = false,
+  });
   final ReportSpell spell;
   final ManagerRates rates;
 
   /// His days due in the period.
   final int days;
 
+  /// No days in the period: listed because he paid money in it for earlier days.
+  final bool paybackOnly;
+
   factory ManagerReportDriver.fromJson(Map<String, dynamic> j) => ManagerReportDriver(
     spell: ReportSpell.fromJson(j),
     rates: ManagerRates.fromJson(j),
     days: (j['days'] as num?)?.toInt() ?? 0,
+    paybackOnly: j['payback_only'] as bool? ?? false,
   );
 }
 

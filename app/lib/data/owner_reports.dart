@@ -25,6 +25,7 @@ class PeriodRow {
     this.stillOpen = 0,
     this.expected = 0,
     this.collected = 0,
+    this.received = 0,
     this.arrearsAddedDays = 0,
     this.arrearsAddedAmount = 0,
     this.arrearsPaidDays = 0,
@@ -50,7 +51,10 @@ class PeriodRow {
   final DateTime start;
   final DateTime end;
   final int daysDue, onTime, late, partial, missed, stillOpen;
-  final int expected, collected;
+
+  /// [collected]: paid for the period's days, whenever sent (never over [expected]).
+  /// [received]: money sent in the period, for any day or kept as credit.
+  final int expected, collected, received;
   final int arrearsAddedDays, arrearsAddedAmount, arrearsPaidDays, arrearsPaidAmount;
   final int arrearsEndAmount, arrearsEndDays;
   final DateTime? arrearsOldestDay;
@@ -90,6 +94,7 @@ class PeriodRow {
     stillOpen: _i(j['still_open']),
     expected: _i(j['expected']),
     collected: _i(j['collected']),
+    received: _i(j['received']),
     arrearsAddedDays: _i(j['arrears_added_days']),
     arrearsAddedAmount: _i(j['arrears_added_amount']),
     arrearsPaidDays: _i(j['arrears_paid_days']),
@@ -129,6 +134,7 @@ class PeriodRow {
     stillOpen: stillOpen,
     expected: expected,
     collected: collected,
+    received: received,
     arrearsAddedDays: arrearsAddedDays,
     arrearsAddedAmount: arrearsAddedAmount,
     arrearsPaidDays: arrearsPaidDays,

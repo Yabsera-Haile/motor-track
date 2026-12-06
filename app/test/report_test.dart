@@ -32,6 +32,8 @@ ReportData octoberData({List<Deposit> deposits = const []}) {
             ? DueStatus.partial
             : status ?? DueStatus.onTime,
         paidByCutoff: sent,
+        // Every working day ends up paid (late money reaches it) except RD 907 F's 30 and 31 Oct.
+        amountPaid: rest || (id == 'v3' && d >= 30) ? 0 : 6000,
       ),
     );
     if (sent > 0) payments.add(ReportPayment(vehicleId: id, amount: sent, day: oct(d)));
@@ -55,13 +57,8 @@ ReportData octoberData({List<Deposit> deposits = const []}) {
   return ReportData(vehicles: [v1, v2, v3], dues: dues, payments: payments, deposits: deposits);
 }
 
-Deposit deposit(String member, int day, int amount, {int fee = 500}) => Deposit(
-  id: '$member-$day',
-  memberId: member,
-  amount: amount,
-  fee: fee,
-  depositedOn: oct(day),
-);
+Deposit deposit(String member, int day, int amount, {int fee = 500}) =>
+    Deposit(id: '$member-$day', memberId: member, amount: amount, fee: fee, depositedOn: oct(day));
 
 void main() {
   group('periods', () {
@@ -114,13 +111,10 @@ void main() {
       final r = CollectionsReport.build(octoberData(), october);
       expect(r.rows.map((x) => x.vehicle.plate), ['RD 482 K', 'RD 907 F', 'RE 115 C']);
       final patrick = r.rows[1];
-      expect([patrick.collected, patrick.expected, patrick.rate, patrick.missed, patrick.late], [
-        150000,
-        162000,
-        93,
-        4,
-        1,
-      ]);
+      expect(
+        [patrick.collected, patrick.expected, patrick.rate, patrick.missed, patrick.late],
+        [150000, 162000, 93, 4, 1],
+      );
     });
 
     test('choosing vehicles narrows every number', () {
@@ -157,7 +151,9 @@ void main() {
       expect(r.bucketSize, BucketSize.day);
       expect(r.buckets.length, 31);
       expect(r.buckets.where((b) => b.label.isNotEmpty).map((b) => b.label), ['1', '8', '15', '22', '29']);
-      expect(r.buckets[7].collected, 6000 + 12000 + 6000); // 8 Oct
+      // 8 Oct: what reached that day's three dues. RE 115 C sent 12,000 that day, but half of it paid 7 Oct.
+      expect(r.buckets[7].collected, 3 * 6000);
+      expect(r.buckets[6].collected, 2 * 6000 + 6000, reason: '7 Oct counts the money that paid it the next day');
       expect(r.buckets[3].expected, 6000); // Sun 4 Oct: only RD 482 K works
     });
 
@@ -231,7 +227,8 @@ void main() {
       );
       final r = CollectionsReport.build(data, october, owed: {'deleted': 6000});
       expect(r.vehicles.map((v) => v.plate), ['RD 482 K']);
-      expect([r.collected, r.expected, r.missed, r.owedNow], [6000, 0, 0, 0]);
+      expect([r.collected, r.expected, r.missed, r.owedNow], [0, 0, 0, 0], reason: 'RD 482 K owed nothing this month');
+      expect(r.received, 6000, reason: 'but its money still counts as received');
       expect(DepositsReport.build(data, october).collected, 6000);
     });
   });

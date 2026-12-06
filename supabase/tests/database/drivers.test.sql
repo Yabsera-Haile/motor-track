@@ -183,8 +183,8 @@ select is(pg_temp.status(2, '2026-11-13'), 'open', 'nothing was left for Fri 13 
 select is((select sum(amount)::int from public.v_payment_parts where payment_id = (select id from public.payments where tx_id = 'FT-M13')
            and vehicle_id = pg_temp.v(1)), 18000, 'the money counts for bike 1');
 select is((select collected from jsonb_to_recordset(public.owner_report('2026-11-09', '2026-11-15'))
-             as x(plate text, collected int) where plate = 'TD 918 S'), 18000 + 6000,
-  'bike 1''s report counts it (and Wed 11), though it has no driver now');
+             as x(plate text, collected int) where plate = 'TD 918 S'), 6000 + 6000,
+  'bike 1''s report counts what reached its days that week (Mon 9 and Wed 11), though it has no driver now');
 
 -- ------------------------------------------------------------ owners only
 select pg_temp.as_phone(2);
@@ -385,6 +385,34 @@ select is((select jsonb_build_object('on_time', p -> 'on_time', 'missed', p -> '
            from jsonb_array_elements(public.owner_report('2026-11-09', '2026-11-15', 'week')) r, jsonb_array_elements(r -> 'parts') p
            where r ->> 'plate' = 'TD 912 S' and p ->> 'driver_name' = 'Jean'),
   '{"on_time": 1, "missed": 1}'::jsonb, 'owner report: a driver''s own days');
+
+-- Collected = paid for the period's days / what they owed. TD 918 S, week of 9 Nov:
+-- Moses owed Mon 9, Tue 10, Wed 11 (18,000). FT-M13 (18,000, sent Fri 13) paid
+-- Thu 5, Fri 6 (earlier days) and Mon 9; Wed 11 was paid; Tue 10 is still unpaid.
+-- Money sent that week came to 24,000, but only 12,000 paid that week's days.
+select is((select jsonb_build_object('collected', r -> 'collected', 'received', r -> 'received', 'pct', r -> 'collection_pct')
+           from jsonb_array_elements(public.owner_report('2026-11-09', '2026-11-15')) r where r ->> 'plate' = 'TD 918 S'),
+  '{"collected": 12000, "received": 24000, "pct": 67}'::jsonb,
+  'owner report: an unpaid day in the period keeps Collected under 100% (money for earlier days doesn''t count)');
+select is((select jsonb_build_object('pct', p -> 'collection_pct', 'collected', p -> 'collected')
+           from jsonb_array_elements(public.owner_report('2026-11-09', '2026-11-15')) r, jsonb_array_elements(r -> 'parts') p
+           where r ->> 'plate' = 'TD 918 S' and p ->> 'driver_name' = 'Moses'),
+  '{"pct": 67, "collected": 12000}'::jsonb, '... and the same for the driver');
+select is((select (r ->> 'collection_pct')::int from jsonb_array_elements(public.owner_report('2026-11-01', '2026-11-30', 'month')) r
+           where r ->> 'plate' = 'TD 918 S') < 100, true, '... and for the month');
+select is((select jsonb_build_object('bike', r -> 'collection_pct', 'moses', (select d -> 'collection_pct'
+             from jsonb_array_elements(r -> 'drivers') d where d ->> 'name' = 'Moses'))
+           from pg_temp.mrow('2026-11-09', '2026-11-15', 'TD 918 S') r),
+  '{"bike": 67, "moses": 67}'::jsonb, 'manager report: the same Collected, bike and driver');
+select is((select w -> 'collection_pct' from pg_temp.mrow('2026-11-09', '2026-11-15', 'TD 918 S') r,
+             jsonb_array_elements(r -> 'weekly') w where w ->> 'week' = '2026-11-09'),
+  '67'::jsonb, '... and its weekly bar');
+select is((select count(*)::int from jsonb_array_elements(public.manager_report('2026-11-02', '2026-11-16')) r,
+             jsonb_array_elements(r -> 'drivers') d where (d ->> 'collection_pct')::int > 100
+                                                       or (r ->> 'collection_pct')::int > 100),
+  0, 'Collected never goes over 100% (credit and earlier days don''t count)');
+select is((select d -> 'payback_only' from jsonb_array_elements(pg_temp.mrow('2026-11-12', '2026-11-16', 'TD 912 S') -> 'drivers') d
+           where d ->> 'name' = 'Jean'), 'true'::jsonb, 'a former driver listed for paying back is marked so');
 
 select pg_temp.as_phone(3);
 select is((select array_agg(k order by k) from pg_temp.keys(public.manager_report('2026-11-02', '2026-11-16')) k

@@ -369,7 +369,7 @@ class _CollectionsView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _KpiGrid([
-          _Kpi('Collected', rwf(r.collected), sub: 'RWF, of ${rwf(r.expected)} expected'),
+          _Kpi('Collected', rwf(r.collected), sub: 'RWF paid for these days, of ${rwf(r.expected)} owed'),
           _Kpi('Collection rate', rate == null ? '–' : '$rate%', bar: rate == null ? null : rate / 100),
           _Kpi('Days missed', '${r.missed}', sub: 'nothing paid by the Day missed time'),
           _Kpi('Paid late', '${r.late}', sub: 'after the deadline, before the Day missed time'),
@@ -596,7 +596,11 @@ class _VehicleBar extends StatelessWidget {
                           ('Late', pctOrDash(d.latePct), false),
                           ('Missed', pctOrDash(d.missedPct), d.missed > 0),
                         ],
-                  note: d.expected == 0 && d.collected == 0 ? null : '${rwf(d.collected)} of ${rwf(d.expected)} RWF',
+                  note: d.expected > 0
+                      ? '${rwf(d.collected)} of ${rwf(d.expected)} RWF'
+                      : d.received > 0
+                      ? 'Paid back ${rwf(d.received)} RWF in this period, for earlier days'
+                      : null,
                 ),
             ],
           ],

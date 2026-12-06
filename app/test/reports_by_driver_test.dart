@@ -48,14 +48,32 @@ ReportData data() {
         : d == DateTime(2026, 11, 10)
         ? DueStatus.late
         : DueStatus.onTime;
-    dues.add(ReportDue(vehicleId: 'v1', assignmentId: 'a-didier', day: d, amountDue: 6000, status: status));
+    dues.add(
+      ReportDue(
+        vehicleId: 'v1',
+        assignmentId: 'a-didier',
+        day: d,
+        amountDue: 6000,
+        amountPaid: status == DueStatus.missed ? 0 : 6000,
+        status: status,
+      ),
+    );
     if (status != DueStatus.missed) {
       payments.add(ReportPayment(vehicleId: 'v1', assignmentId: 'a-didier', amount: 6000, day: d));
     }
   }
   // Eric: every day from 1 Oct, always on time.
   for (var d = DateTime(2026, 10, 1); !d.isAfter(today); d = d.add(const Duration(days: 1))) {
-    dues.add(ReportDue(vehicleId: 'v2', assignmentId: 'a-eric', day: d, amountDue: 6000, status: DueStatus.onTime));
+    dues.add(
+      ReportDue(
+        vehicleId: 'v2',
+        assignmentId: 'a-eric',
+        day: d,
+        amountDue: 6000,
+        amountPaid: 6000,
+        status: DueStatus.onTime,
+      ),
+    );
     payments.add(ReportPayment(vehicleId: 'v2', assignmentId: 'a-eric', amount: 6000, day: d));
   }
   return ReportData(
@@ -146,8 +164,30 @@ void main() {
         ('Alice', 'Starts 7 Dec · no days yet'),
         ('Didier', 'No days in this period'),
       ]);
-      expect(bike.collected, 6000);
-      expect(bike.drivers.fold(0, (t, x) => t + x.collected), 6000);
+      expect(bike.collected, 0, reason: 'no days were owed in December yet');
+      expect(bike.received, 6000);
+      expect(bike.drivers.fold(0, (t, x) => t + x.received), 6000);
+    });
+
+    test('an unpaid day keeps the bike and the driver under 100%, even with money sent for earlier days', () {
+      // Didier owes 24 Nov; in November he also sends 12,000 for two October days.
+      final d = data();
+      final withOld = ReportData(
+        vehicles: d.vehicles,
+        dues: d.dues,
+        payments: [
+          ...d.payments,
+          ReportPayment(vehicleId: 'v1', assignmentId: 'a-didier', amount: 12000, day: DateTime(2026, 11, 26)),
+        ],
+        deposits: const [],
+      );
+      final bike = build(november, d: withOld).rows.firstWhere((r) => r.vehicle.id == 'v1');
+      final didier = bike.drivers.single;
+      expect([bike.collected, bike.expected], [28 * 6000, 29 * 6000]);
+      expect(bike.rate, lessThan(100));
+      expect(didier.rate, lessThan(100));
+      expect(didier.collected, 28 * 6000, reason: 'the 12,000 for October is not November money');
+      expect(didier.received, 28 * 6000 + 12000);
     });
 
     test('without driver data (older server) a bike keeps its old label', () {

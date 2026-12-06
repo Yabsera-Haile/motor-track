@@ -724,7 +724,7 @@ class _ReportCard extends StatelessWidget {
                   spell: d.spell,
                   today: today,
                   shade: shades[d.spell.assignmentId],
-                  figures: d.days == 0 && d.rates.collectionPct == null
+                  figures: d.days == 0
                       ? const []
                       : [
                           ('Collected', pctOrDash(d.rates.collectionPct), false),
@@ -732,6 +732,7 @@ class _ReportCard extends StatelessWidget {
                           ('Late', pctOrDash(d.rates.latePct), false),
                           ('Missed', pctOrDash(d.rates.missedPct), (d.rates.missedPct ?? 0) > 0),
                         ],
+                  note: d.paybackOnly ? 'Paid in this period for earlier days' : null,
                 ),
             ],
             if (row.weekly.length > 1) ...[
