@@ -2,7 +2,7 @@
 
 An internal Android app for a small motorbike rental business. Each driver pays a daily rent by MTN MoMo. Motor Track reads the M-Money SMS on the phone that receives the money, marks each driver as paid, alerts the team when someone is late or short, and reports on collections and bank deposits.
 
-**Version 0.10.0** · Android · Flutter app + free Supabase backend + Firebase push notifications
+**Version 0.11.0** · Android · Flutter app + free Supabase backend + Firebase push notifications
 
 <p>
   <img src="docs/screenshots/03-home.png" width="240" alt="Home screen: today's collection and vehicle cards">
@@ -155,6 +155,20 @@ Tap **+ Add vehicle** on Home.
 To change a vehicle later, use **Edit** (in the **⋮** menu or the pencil on its page). A new amount applies from today; past days keep their old amount.
 
 **Stopping a vehicle:** turn its **switch off**. No new days are expected, and its history stays in reports. Use **Delete** only for a vehicle added by mistake: it disappears from the list, the reports and the deposits, together with its payments.
+
+**Drivers (0.11.0).** A bike and its driver are kept apart: what a driver owes stays with him, not with the bike.
+
+- **Change driver** (owners, in the **⋮** menu on the bike's page): pick the new driver's first day. That day is his; the driver before stops the day before. Days with no driver owe nothing. To move a driver to another bike, use **Change driver** on the bike he moves to.
+- **Already known?** When you add a driver, the app checks the phone number and MoMo names. If someone already has them, it offers that driver, so the same person isn't added twice.
+- **Edit driver** (owners): name, phone and MoMo names. Every change is logged. Only owners can add a MoMo name, also from **Needs review**.
+- **No driver from…** (owners): the bike has no driver after that day.
+- **Drivers** (the badge icon on Home): everyone with a bike, then former drivers and what each owes. A driver's page has a section per bike he drove and his total.
+- **A former driver pays what he owes:** record it from his page (**Record payment**). His MoMo payments always go to **Needs review** on the MoMo phone, where you pick him. Anything beyond what he owes shows as overpaid there; nothing moves by itself.
+- **Count for an earlier bike…** (a payment's **⋮** menu): when a driver who moved bikes pays old days on his earlier bike, those days get the money first, oldest first.
+- **Write off…** (owners, on a former driver's page): give up on chosen unpaid days. All are ticked to start with. It is logged, and **Undo** brings the days back.
+- Managers see who drove each bike and former drivers as days owed ("owes 1 day"), never amounts.
+
+The app before 0.11.0 can't change a driver any more: it shows "Update the app".
 
 **Deleted one by mistake?** Add it again with the same MoMo username and a start date on or before its first payment. Then, on the MoMo phone, run **Settings → Set up Reader** again and leave **Import these payments** on. Its MoMo payments from the last 30 days move to the new vehicle. Cash payments have no SMS, so record those again by hand. Payments you had removed by hand stay removed.
 

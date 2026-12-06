@@ -179,10 +179,13 @@ class _ReviewCard extends StatelessWidget {
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ],
-            if (sms.unknownName)
-              const Padding(
-                padding: EdgeInsets.only(top: 4),
-                child: Text('No bike has this name.', style: TextStyle(fontSize: 13, color: Palette.warn)),
+            if (sms.unknownName || sms.formerDriver)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  sms.formerDriver ? 'A former driver who still owes.' : 'No bike has this name.',
+                  style: const TextStyle(fontSize: 13, color: Palette.warn),
+                ),
               ),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
@@ -245,8 +248,35 @@ class _ReviewSheetState extends State<_ReviewSheet> {
   late final _amount = TextEditingController(text: _guess.amount == null ? '' : rwf(_guess.amount!));
   late final _name = TextEditingController(text: _guess.name ?? '');
   late final _txId = TextEditingController(text: _guess.txId ?? '');
-  late final List<Vehicle> _bikes = widget.repo.vehicles;
-  late String? _vehicleId = guessVehicle(_bikes, _guess.name, _guess.phone)?.id;
+  late final List<Vehicle> _bikes = [
+    for (final v in widget.repo.vehicles)
+      if (widget.repo.assignments.isEmpty || widget.repo.currentAssignment(v.id) != null) v,
+  ];
+
+  /// Former drivers who still owe: their payments always come through here.
+  late final List<Driver> _former = widget.repo.formerDriversOwing;
+
+  /// "v:" and a bike's id (its driver now), or "d:" and a former driver's id.
+  late String? _who = _firstGuess();
+
+  String? _firstGuess() {
+    final n = _guess.name;
+    if (n != null) {
+      final former = _former.where((d) => d.momoUsernames.any((u) => _norm(u) == _norm(n))).toList();
+      if (former.length == 1 && !_bikes.any((v) => v.momoUsernames.any((u) => _norm(u) == _norm(n)))) {
+        return 'd:${former.single.id}';
+      }
+    }
+    final v = guessVehicle(_bikes, _guess.name, _guess.phone);
+    return v == null ? null : 'v:${v.id}';
+  }
+
+  String? get _vehicleId => _who != null && _who!.startsWith('v:') ? _who!.substring(2) : null;
+  String? get _driverId => _who != null && _who!.startsWith('d:') ? _who!.substring(2) : null;
+  Driver? get _formerDriver => widget.repo.driver(_driverId);
+
+  /// "RD 202 B" or "Didier (former driver)", for messages.
+  String get _whoLabel => _formerDriver != null ? '${_formerDriver!.name} (former driver)' : (_vehicle?.plate ?? '');
 
   /// Kigali wall-clock time: the SMS's own time, else when the phone got it.
   late DateTime _when = toKigali(_guess.paidAt ?? widget.sms.date);
@@ -257,10 +287,13 @@ class _ReviewSheetState extends State<_ReviewSheet> {
   Vehicle? get _vehicle => widget.repo.vehicleById(_vehicleId);
 
   bool get _nameIsNew {
-    final v = _vehicle;
-    final n = _name.text.trim().toUpperCase().replaceAll(RegExp(r'\s+'), ' ');
-    return v != null && n.isNotEmpty && !v.momoUsernames.any((u) => u.trim().toUpperCase().replaceAll(RegExp(r'\s+'), ' ') == n);
+    final names = _formerDriver?.momoUsernames ?? _vehicle?.momoUsernames;
+    final n = _norm(_name.text);
+    return names != null && n.isNotEmpty && !names.any((u) => _norm(u) == n);
   }
+
+  /// Only owners change a driver's MoMo names (the database checks it too).
+  bool get _canAddName => widget.repo.isOwner && _nameIsNew;
 
   @override
   void dispose() {
@@ -286,8 +319,8 @@ class _ReviewSheetState extends State<_ReviewSheet> {
   Future<void> _save() async {
     final amount = int.tryParse(digits(_amount.text)) ?? 0;
     final tx = _txId.text.trim();
-    final error = _vehicleId == null
-        ? 'Pick the bike.'
+    final error = _who == null
+        ? 'Pick the bike or the driver.'
         : amount <= 0
         ? 'Enter the amount received.'
         : tx.isEmpty
@@ -303,26 +336,34 @@ class _ReviewSheetState extends State<_ReviewSheet> {
     });
     try {
       final res = await widget.repo.ingestReviewed(
-        vehicleId: _vehicleId!,
+        vehicleId: _vehicleId,
+        driverId: _driverId,
         amount: amount,
-        paidAt: DateTime.utc(_when.year, _when.month, _when.day, _when.hour, _when.minute).subtract(const Duration(hours: 2)),
+        paidAt: DateTime.utc(
+          _when.year,
+          _when.month,
+          _when.day,
+          _when.hour,
+          _when.minute,
+        ).subtract(const Duration(hours: 2)),
         senderName: _name.text,
         senderPhone: _guess.phone,
         txId: tx,
-        addUsername: _nameIsNew && _addName,
+        addUsername: _canAddName && _addName,
       );
       final done = switch (res.status) {
         'inserted' when res.possibleDuplicate =>
-          'Saved for ${_vehicle?.plate}. It looks like a payment typed in by hand: see Alerts.',
-        'inserted' => 'Saved for ${_vehicle?.plate}.',
+          'Saved for $_whoLabel. It looks like a payment typed in by hand: see Alerts.',
+        'inserted' => 'Saved for $_whoLabel.',
         'duplicate' => 'This payment was already recorded. Taken off the list.',
         _ => null,
       };
       if (done == null) {
         setState(
           () => _error = switch (res.status) {
-            'before_start' => 'This is before ${_vehicle?.plate} started. Check the date or the bike.',
-            'unmatched' => 'That bike was deleted. Pick another.',
+            'before_start' => 'This is before $_whoLabel started. Check the date or the bike.',
+            'unmatched' => 'That bike was deleted, or has no driver that day. Pick another.',
+            'not_owner' => 'Only an owner can add a MoMo name. Untick it to save.',
             _ => 'Couldn\'t save (${res.status}).',
           },
         );
@@ -356,7 +397,9 @@ class _ReviewSheetState extends State<_ReviewSheet> {
           const Text('Check and save', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           Text(
-            widget.sms.unknownName
+            widget.sms.formerDriver
+                ? "A former driver's name. Pick him: it pays what he owes on his old bike."
+                : widget.sms.unknownName
                 ? 'No bike has this name yet. Pick the bike, and check the rest against the message.'
                 : 'The app guessed these from the message. Check each one against it.',
             style: const TextStyle(fontSize: 14, color: Palette.ink2),
@@ -373,13 +416,20 @@ class _ReviewSheetState extends State<_ReviewSheet> {
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
-            initialValue: _vehicleId,
+            initialValue: _who,
             isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Bike'),
+            decoration: const InputDecoration(labelText: 'Bike or driver'),
             items: [
-              for (final v in _bikes) DropdownMenuItem(value: v.id, child: Text('${v.plate} · ${v.driverName}')),
+              for (final v in _bikes) DropdownMenuItem(value: 'v:${v.id}', child: Text('${v.plate} · ${v.driverName}')),
+              for (final d in _former)
+                DropdownMenuItem(
+                  value: 'd:${d.id}',
+                  child: Text(
+                    '${d.name} · former driver of ${d.lastPlate ?? '-'} · owes ${d.daysOwed} day${d.daysOwed == 1 ? '' : 's'}',
+                  ),
+                ),
             ],
-            onChanged: (id) => setState(() => _vehicleId = id),
+            onChanged: (id) => setState(() => _who = id),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -399,14 +449,14 @@ class _ReviewSheetState extends State<_ReviewSheet> {
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(labelText: 'MoMo username in the message'),
           ),
-          if (_nameIsNew)
+          if (_canAddName)
             CheckboxListTile(
               value: _addName,
               onChanged: (v) => setState(() => _addName = v ?? false),
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
               title: Text(
-                'Add "${_name.text.trim()}" to ${_vehicle!.plate}\'s MoMo usernames',
+                'Add "${_name.text.trim()}" to ${_formerDriver?.name ?? _vehicle!.driverName}\'s MoMo names',
                 style: const TextStyle(fontSize: 14),
               ),
               subtitle: const Text('So the next message from this name is read by itself.'),
@@ -435,7 +485,10 @@ class _ReviewSheetState extends State<_ReviewSheet> {
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: Text(_error!, style: const TextStyle(color: Palette.bad, fontWeight: FontWeight.w600)),
+              child: Text(
+                _error!,
+                style: const TextStyle(color: Palette.bad, fontWeight: FontWeight.w600),
+              ),
             ),
           const SizedBox(height: 18),
           Row(

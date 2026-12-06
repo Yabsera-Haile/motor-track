@@ -41,6 +41,10 @@ class Repo extends ChangeNotifier {
   List<Member> members = const [];
   List<MemberBalance> balances = const [];
   List<Vehicle> vehicles = const [];
+
+  /// Everyone who drives or drove a bike, and who drove which bike when (0.11.0).
+  List<Driver> drivers = const [];
+  List<Assignment> assignments = const [];
   Map<String, VehicleToday> today = const {};
   Map<String, List<DueDay>> recentDues = const {};
   List<Device> devices = const [];
@@ -241,6 +245,8 @@ class Repo extends ChangeNotifier {
         // Before the alerts migration this table doesn't exist: use the built-in wording.
         client.from('message_templates').select().then<List<dynamic>>((r) => r, onError: (Object _) => const []),
         client.from('v_member_balances').select(),
+        client.from('v_drivers').select().order('name', ascending: true),
+        client.from('v_assignments').select().order('start_date', ascending: true),
       ]);
       // Active vehicles first, then by plate.
       vehicles = (results[0] as List).map((r) => Vehicle.fromRow(r)).toList()
@@ -255,6 +261,8 @@ class Repo extends ChangeNotifier {
       balances = (results[8] as List).map((r) => MemberBalance.fromRow(r as Map<String, dynamic>)).toList()
         ..sort((a, b) => b.held.compareTo(a.held));
       devices = (results[4] as List).map((r) => Device.fromRow(r)).toList();
+      drivers = (results[9] as List).map((r) => Driver.fromRow(r as Map<String, dynamic>)).toList();
+      assignments = (results[10] as List).map((r) => Assignment.fromRow(r as Map<String, dynamic>)).toList();
       final s = results[5] as Map<String, dynamic>?;
       settings = s == null ? TeamSettings.fallback : TeamSettings.fromRow(s);
       // Compared here, not in the query: the list may have been opened while this loaded.
@@ -295,6 +303,9 @@ class Repo extends ChangeNotifier {
       'message_templates',
       'excused_days',
       'team_requests',
+      'drivers',
+      'assignments',
+      'write_offs',
     ]) {
       channel = channel.onPostgresChanges(
         event: PostgresChangeEvent.all,
@@ -346,13 +357,32 @@ class Repo extends ChangeNotifier {
     return (res as Map)['status'] as String? ?? 'unknown';
   }
 
-  Future<void> saveVehicle(VehicleDraft d, {String? id}) async {
-    final row = d.toRow();
+  /// Adds a bike with its first driver (a new one, or [existingDriverId]), or
+  /// saves a bike's plate and terms. A driver changes only through
+  /// [changeDriver] and [updateDriver].
+  Future<void> saveVehicle(VehicleDraft d, {String? id, String? existingDriverId}) async {
     try {
       if (id == null) {
-        await client.from('vehicles').insert(row);
+        final res = (await client.rpc('add_vehicle', params: d.addParams(existingDriverId)) as Map)
+            .cast<String, dynamic>();
+        switch (res['status']) {
+          case 'ok':
+            break;
+          case 'plate_taken':
+            throw SaveError('Another vehicle already has the plate ${d.plate.toUpperCase()}.');
+          case 'driver_busy':
+            throw SaveError(
+              res['plate'] == null
+                  ? 'That driver already drives another bike.'
+                  : 'That driver drives ${res['plate']}. An owner can move him with Change driver on that bike.',
+            );
+          case 'not_owner':
+            throw SaveError('Only an owner can set an ownership plan.');
+          default:
+            throw SaveError('Couldn\'t add the vehicle (${res['status']}).');
+        }
       } else {
-        await client.from('vehicles').update(row).eq('id', id);
+        await client.from('vehicles').update(d.termsRow()).eq('id', id);
       }
     } on PostgrestException catch (e) {
       if (e.code == '23505') throw SaveError('Another vehicle already has the plate ${d.plate.toUpperCase()}.');
@@ -360,6 +390,162 @@ class Repo extends ChangeNotifier {
     }
     await load();
   }
+
+  // ---- Drivers (0.11.0) ----
+
+  Driver? driver(String? id) => drivers.where((d) => d.id == id).firstOrNull;
+
+  /// Every driver a bike had, oldest first.
+  List<Assignment> assignmentsOfVehicle(String vehicleId) => [
+    for (final a in assignments)
+      if (a.vehicleId == vehicleId) a,
+  ];
+
+  /// Every bike a driver drove, oldest first.
+  List<Assignment> assignmentsOfDriver(String driverId) => [
+    for (final a in assignments)
+      if (a.driverId == driverId) a,
+  ];
+
+  /// The bike's driver now (or the one starting soon). Null: no driver.
+  Assignment? currentAssignment(String vehicleId) {
+    final list = assignmentsOfVehicle(vehicleId).where((a) => !a.ended).toList();
+    return list.where((a) => a.state == AssignmentState.current).firstOrNull ?? list.firstOrNull;
+  }
+
+  /// Drivers known by this phone number, a MoMo name or the same name.
+  Future<List<DriverMatch>> driverMatches({String? phone, List<String>? usernames, String? name}) async {
+    final res = await client.rpc(
+      'driver_matches',
+      params: {'p_phone': phone, 'p_usernames': usernames, 'p_name': name},
+    );
+    return [for (final r in (res as List?) ?? const []) DriverMatch.fromRow((r as Map).cast<String, dynamic>())];
+  }
+
+  /// Owners: a new driver for [vehicleId] from [start] (a new person, or
+  /// [driverId], who leaves his bike if he drives one). Returns the database's
+  /// answer: status ok, not_owner, not_found, invalid, too_early (earliest),
+  /// same_driver, driver_busy (plate) or overlap.
+  Future<Map<String, dynamic>> changeDriver(
+    String vehicleId, {
+    required DateTime start,
+    String? driverId,
+    String? name,
+    String? phone,
+    List<String>? usernames,
+    int? amount,
+    Frequency? frequency,
+    DateTime? firstDueDate,
+    List<int>? restWeekdays,
+  }) async {
+    final res = await client.rpc(
+      'change_driver',
+      params: {
+        'p_vehicle_id': vehicleId,
+        'p_start': isoDate(start),
+        'p_driver_id': driverId,
+        'p_name': name?.trim(),
+        'p_phone': phone?.trim(),
+        'p_usernames': usernames,
+        'p_amount': amount,
+        'p_frequency': frequency?.name,
+        'p_first_due_date': firstDueDate == null ? null : isoDate(firstDueDate),
+        'p_rest_weekdays': restWeekdays,
+      },
+    );
+    await load();
+    return (res as Map).cast<String, dynamic>();
+  }
+
+  /// Owners: the bike has no driver after [lastDay]. Returns ok, not_owner, not_found or invalid.
+  Future<String> endAssignment(String vehicleId, DateTime lastDay) async {
+    final res = await client.rpc('end_assignment', params: {'p_vehicle_id': vehicleId, 'p_last_day': isoDate(lastDay)});
+    await load();
+    return (res as Map)['status'] as String? ?? 'unknown';
+  }
+
+  /// Owners: a driver's name, phone and MoMo names. Returns ok, not_owner, not_found or invalid.
+  Future<String> updateDriver(
+    String driverId, {
+    required String name,
+    required String phone,
+    required List<String> usernames,
+  }) async {
+    final res = await client.rpc(
+      'update_driver',
+      params: {'p_driver_id': driverId, 'p_name': name.trim(), 'p_phone': phone.trim(), 'p_usernames': usernames},
+    );
+    await load();
+    return (res as Map)['status'] as String? ?? 'unknown';
+  }
+
+  /// Unpaid days of one assignment, oldest first (to pick days to write off).
+  Future<List<DueRow>> unpaidDays(String assignmentId) async {
+    final rows = await client
+        .from('v_dues')
+        .select()
+        .eq('assignment_id', assignmentId)
+        .inFilter('status', _openStatuses)
+        .order('due_date', ascending: true);
+    return rows.map(DueRow.fromRow).toList();
+  }
+
+  /// Owners: writes off [days] of an ended assignment. Returns the database's
+  /// answer: status ok (days, amount), not_owner, not_found, not_ended, invalid or nothing_owed.
+  Future<Map<String, dynamic>> writeOffDays(String assignmentId, List<DateTime> days, String reason) async {
+    final res = await client.rpc(
+      'write_off_days',
+      params: {
+        'p_assignment_id': assignmentId,
+        'p_days': [for (final d in days) isoDate(d)],
+        'p_reason': reason.trim(),
+      },
+    );
+    await load();
+    return (res as Map).cast<String, dynamic>();
+  }
+
+  Future<List<WriteOff>> writeOffs(String assignmentId) async {
+    final rows = await client
+        .from('write_offs')
+        .select(WriteOff.columns)
+        .eq('assignment_id', assignmentId)
+        .order('created_at', ascending: false);
+    return rows.map(WriteOff.fromRow).toList();
+  }
+
+  /// Owners: the written-off days are owed again. Returns ok, not_owner or not_found.
+  Future<String> undoWriteOff(String writeOffId) async {
+    final res = await client.rpc('undo_write_off', params: {'p_write_off_id': writeOffId});
+    await load();
+    return (res as Map)['status'] as String? ?? 'unknown';
+  }
+
+  /// A driver's payments on every bike he drove, newest first.
+  Future<List<PaymentRow>> driverPayments(String driverId) async {
+    final ids = [for (final a in assignmentsOfDriver(driverId)) a.id];
+    if (ids.isEmpty) return const [];
+    final rows = await client
+        .from('payments')
+        .select(PaymentRow.columns)
+        .inFilter('assignment_id', ids)
+        .isFilter('deleted_at', null)
+        .order('paid_at', ascending: false)
+        .limit(100);
+    return rows.map(PaymentRow.fromRow).toList();
+  }
+
+  /// "Count for an earlier bike": the payment pays that assignment's unpaid
+  /// days first (the same driver's), oldest first. Null: back to automatic.
+  Future<void> setPaymentForAssignment(String paymentId, String? assignmentId) async {
+    await client
+        .from('payments')
+        .update({'for_assignment_id': assignmentId, 'for_date': null, 'for_arrears': false})
+        .eq('id', paymentId);
+    await load();
+  }
+
+  static const _openStatuses = ['open', 'partial_open', 'partial', 'unpaid'];
 
   Future<void> setActive(Vehicle v, bool active) async {
     // Show the change straight away; the reload confirms it.
@@ -398,10 +584,7 @@ class Repo extends ChangeNotifier {
           .order('due_date', ascending: true),
       client
           .from('payments')
-          .select(
-            'id, amount, paid_at, source, tx_id, held_by_member_id, recorded_by_member_id, note, for_date, for_arrears, '
-            'allocations(amount, dues(due_date))',
-          )
+          .select(PaymentRow.columns)
           .eq('vehicle_id', vehicleId)
           .isFilter('deleted_at', null)
           .order('paid_at', ascending: false)
@@ -421,14 +604,13 @@ class Repo extends ChangeNotifier {
     );
   }
 
-  /// Unpaid dues for one vehicle, by date (for the payment preview).
-  Future<List<DueRow>> openDues(String vehicleId) async {
-    final rows = await client
-        .from('v_dues')
-        .select()
-        .eq('vehicle_id', vehicleId)
-        .inFilter('status', ['open', 'partial_open', 'partial', 'unpaid'])
-        .order('due_date', ascending: true);
+  /// Unpaid dues of one driver's time on a bike, by date (for the payment
+  /// preview): [assignmentId], else the bike's current driver.
+  Future<List<DueRow>> openDues(String vehicleId, {String? assignmentId}) async {
+    final a = assignmentId ?? currentAssignment(vehicleId)?.id;
+    var q = client.from('v_dues').select().eq('vehicle_id', vehicleId).inFilter('status', _openStatuses);
+    if (a != null) q = q.eq('assignment_id', a);
+    final rows = await q.order('due_date', ascending: true);
     return rows.map(DueRow.fromRow).toList();
   }
 
@@ -441,12 +623,15 @@ class Repo extends ChangeNotifier {
     String? heldById,
     String? note,
     String? txId,
+    String? assignmentId,
   }) async {
     assert(source != PaymentSource.momo);
     final tx = (txId ?? '').trim();
     try {
       await client.from('payments').insert({
         'vehicle_id': vehicleId,
+        // A former driver's payment: for his time on this bike, not the driver there now.
+        'assignment_id': ?assignmentId,
         'amount': amount,
         'paid_at': paidAt.toUtc().toIso8601String(),
         'source': source.name,
@@ -467,14 +652,17 @@ class Repo extends ChangeNotifier {
   Future<void> setPaymentDay(String paymentId, DateTime? day) async {
     await client
         .from('payments')
-        .update({'for_date': day == null ? null : isoDate(day), 'for_arrears': false})
+        .update({'for_date': day == null ? null : isoDate(day), 'for_arrears': false, 'for_assignment_id': null})
         .eq('id', paymentId);
     await load();
   }
 
   /// "Count for arrears": the payment pays the oldest day that was arrears when it was sent, first.
   Future<void> setPaymentForArrears(String paymentId) async {
-    await client.from('payments').update({'for_date': null, 'for_arrears': true}).eq('id', paymentId);
+    await client
+        .from('payments')
+        .update({'for_date': null, 'for_arrears': true, 'for_assignment_id': null})
+        .eq('id', paymentId);
     await load();
   }
 
@@ -557,7 +745,19 @@ class Repo extends ChangeNotifier {
   Device? get myDevice => devices.where((d) => d.id == deviceId).firstOrNull;
 
   /// Every MoMo username of the team's vehicles: the only senders a Reader uploads.
-  List<String> get allUsernames => {for (final v in vehicles) ...v.momoUsernames}.toList();
+  /// MoMo names of drivers with a bike now (or soon). Former drivers' SMS go to Needs review.
+  List<String> get allUsernames => drivers.isEmpty
+      ? {for (final v in vehicles) ...v.momoUsernames}.toList()
+      : {
+          for (final d in drivers)
+            if (!d.isFormer) ...d.momoUsernames,
+        }.toList();
+
+  /// Former drivers who still owe: their payments are checked by hand.
+  List<Driver> get formerDriversOwing => [
+    for (final d in drivers)
+      if (d.isFormer && d.owed > 0) d,
+  ];
 
   /// Every bike's rate (per day, week or month), for the Reader's "looks like a driver" check.
   List<int> get allRates => {
@@ -669,7 +869,8 @@ class Repo extends ChangeNotifier {
   /// for the bike they picked. [addUsername] also saves [senderName] as one of
   /// the bike's MoMo usernames, so its next SMS is matched by itself.
   Future<IngestResult> ingestReviewed({
-    required String vehicleId,
+    String? vehicleId,
+    String? driverId,
     required int amount,
     required DateTime paidAt,
     required String senderName,
@@ -688,6 +889,7 @@ class Repo extends ChangeNotifier {
               'p_sender_phone': (senderPhone ?? '').trim().isEmpty ? null : senderPhone!.trim(),
               'p_tx_id': txId.trim(),
               'p_add_username': addUsername,
+              'p_driver_id': ?driverId,
             },
           )
           as Map<String, dynamic>,
@@ -826,11 +1028,24 @@ class VehicleDraft {
   /// Null: leave as it is.
   final bool? onOwnershipPlan;
 
-  Map<String, dynamic> toRow() => {
-    'driver_name': driverName,
+  /// add_vehicle's parameters: with [driverId], that known driver instead of a new one.
+  Map<String, dynamic> addParams(String? driverId) => {
+    'p_plate': plate,
+    'p_start': isoDate(startDate),
+    'p_amount': amount,
+    'p_frequency': frequency.name,
+    'p_first_due_date': frequency == Frequency.daily || firstDueDate == null ? null : isoDate(firstDueDate!),
+    'p_rest_weekdays': frequency == Frequency.daily ? restWeekdays : <int>[],
+    'p_on_ownership_plan': onOwnershipPlan ?? false,
+    'p_driver_id': driverId,
+    'p_name': driverId == null ? driverName : null,
+    'p_phone': driverId == null ? phone : null,
+    'p_usernames': driverId == null ? momoUsernames : null,
+  };
+
+  /// The bike's plate and terms (they go to its current driver's assignment).
+  Map<String, dynamic> termsRow() => {
     'plate': plate,
-    'phone': phone,
-    'momo_usernames': momoUsernames,
     'amount': amount,
     'frequency': frequency.name,
     'first_due_date': frequency == Frequency.daily || firstDueDate == null ? null : isoDate(firstDueDate!),
@@ -851,7 +1066,8 @@ class JoinError implements Exception {
 class IngestResult {
   const IngestResult(this.status, {this.possibleDuplicate = false});
 
-  /// inserted, duplicate, unmatched, ambiguous, before_start, invalid or not_a_member.
+  /// inserted, duplicate, unmatched, ambiguous, before_start, invalid, not_a_member,
+  /// not_owner (adding a MoMo name) or needs_review (a former driver's name).
   final String status;
 
   /// It was stored, but looks like a payment already typed in by hand ("Maybe counted twice").

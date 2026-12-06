@@ -249,7 +249,11 @@ class _ArrearsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sorted = sortArrears(rows);
+    // A former driver who owes nothing and paid nothing back isn't news.
+    final sorted = sortArrears([
+      for (final r in rows)
+        if (!r.ended || r.owed > 0 || r.paidBack > 0) r,
+    ]);
     final total = sorted.fold(0, (t, r) => t + r.owed);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -264,7 +268,7 @@ class _ArrearsTab extends StatelessWidget {
           Card(
             margin: const EdgeInsets.only(top: 8),
             child: ListTile(
-              title: Text('${r.plate} · ${r.driverName}'),
+              title: Text(r.title),
               subtitle: Text(
                 r.owed == 0
                     ? 'Nothing owed · paid back ${rwf(r.paidBack)} (${r.daysCleared} day${r.daysCleared == 1 ? '' : 's'} cleared)'
@@ -335,7 +339,13 @@ class DriverReportScreen extends StatelessWidget {
               return Wrap(
                 spacing: 4,
                 runSpacing: 4,
-                children: [for (final day in days) _Square(day: day.day, cell: dayCell(day.outcome, paidLater: day.paidLater))],
+                children: [
+                  for (final day in days)
+                    _Square(
+                      day: day.day,
+                      cell: dayCell(day.outcome, paidLater: day.paidLater),
+                    ),
+                ],
               );
             },
           ),

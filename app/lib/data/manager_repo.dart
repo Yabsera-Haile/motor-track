@@ -24,6 +24,7 @@ abstract class ManagerApi {
   Future<Map<DateTime, ManagerDay>> calendar(String vehicleId, DateTime from, DateTime to);
   Future<List<DateTime>> paymentTimes(String vehicleId);
   Future<List<ManagerReportRow>> report(DateTime from, DateTime to);
+  Future<List<ManagerFormerDriver>> formerDrivers();
 }
 
 class SupabaseManagerApi implements ManagerApi {
@@ -73,6 +74,12 @@ class SupabaseManagerApi implements ManagerApi {
     final rows = await client.rpc('manager_report', params: {'p_from': isoDate(from), 'p_to': isoDate(to)});
     return [for (final r in (rows as List? ?? const [])) ManagerReportRow.fromJson((r as Map).cast())];
   }
+
+  @override
+  Future<List<ManagerFormerDriver>> formerDrivers() async {
+    final rows = await client.rpc('manager_former_drivers');
+    return [for (final r in (rows as List? ?? const [])) ManagerFormerDriver.fromJson((r as Map).cast())];
+  }
 }
 
 /// A manager's data in memory. Realtime sends a manager no changes (the
@@ -87,6 +94,9 @@ class ManagerRepo extends ChangeNotifier {
 
   List<ManagerBike> bikes = const [];
   List<ManagerAlert> alerts = const [];
+
+  /// Drivers with no bike now, and how many days each still owes.
+  List<ManagerFormerDriver> formerDrivers = const [];
   TeamSettings settings = TeamSettings.fallback;
 
   /// Unresolved alerts newer than the last visit to Alerts (the bell).
@@ -102,7 +112,13 @@ class ManagerRepo extends ChangeNotifier {
 
   Future<void> load() async {
     try {
-      final results = await Future.wait<dynamic>([api.bikes(), api.alerts(), api.settings()]);
+      final results = await Future.wait<dynamic>([
+        api.bikes(),
+        api.alerts(),
+        api.settings(),
+        // Before the drivers migration the function doesn't exist: no former drivers.
+        api.formerDrivers().catchError((Object _) => const <ManagerFormerDriver>[]),
+      ]);
       final b = results[0] as List<ManagerBike>?;
       final a = results[1] as List<ManagerAlert>?;
       if (b == null || a == null) {
@@ -115,6 +131,7 @@ class ManagerRepo extends ChangeNotifier {
         alerts = a;
       }
       settings = results[2] as TeamSettings;
+      formerDrivers = accessLost ? const [] : results[3] as List<ManagerFormerDriver>;
       openAlerts = alerts
           .where((x) => x.resolvedAt == null && x.createdAt.isAfter(AppPrefs.alertsSeenAt ?? DateTime(2000)))
           .length;

@@ -6,6 +6,7 @@ import '../data/phone.dart';
 import '../data/repo.dart';
 import '../format.dart';
 import '../theme.dart';
+import 'driver_sheets.dart';
 import 'inputs.dart';
 import 'home_screen.dart' show confirmDelete;
 
@@ -40,6 +41,20 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
 
   bool get _editing => widget.vehicle != null;
 
+  /// Adding a bike for a driver already known (picked, or chosen from the warning).
+  Driver? _known;
+
+  Future<void> _pickKnown() async {
+    final d = await showDriverPicker(
+      context,
+      widget.repo,
+      title: 'Pick a driver',
+      // Moving a driver off another bike is an owner's Change driver.
+      only: widget.repo.isOwner ? null : (d) => d.isFormer,
+    );
+    if (d != null) setState(() => _known = d);
+  }
+
   @override
   void dispose() {
     for (final c in [_driver, _phone, _plate, _amount, _username]) {
@@ -64,13 +79,30 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
   Future<void> _save() async {
     _addUsername();
     final formOk = _form.currentState!.validate();
-    if (_usernames.isEmpty) {
+    final needNames = !_editing && _known == null;
+    if (needNames && _usernames.isEmpty) {
       setState(() => _usernameError = 'Add the MoMo username the driver pays from.');
     }
-    if (!formOk || _usernames.isEmpty) return;
+    if (!formOk || (needNames && _usernames.isEmpty)) return;
     if (_frequency != Frequency.daily && _firstDue == null) {
       _snack('Pick the first payment due date.');
       return;
+    }
+    if (needNames) {
+      // The same person shouldn't be added twice: offer the driver already known.
+      final choice = await checkKnownDriver(
+        context,
+        widget.repo,
+        name: _driver.text.trim(),
+        phone: normalizePhone(_phone.text) ?? _phone.text.trim(),
+        usernames: _usernames,
+      );
+      if (choice == null || !mounted) return;
+      if (choice case UseKnownDriver(:final id)) {
+        final d = widget.repo.driver(id);
+        setState(() => _known = d);
+        if (d == null) return;
+      }
     }
 
     setState(() => _saving = true);
@@ -91,6 +123,7 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
           onOwnershipPlan: widget.repo.isOwner ? _onPlan : null,
         ),
         id: widget.vehicle?.id,
+        existingDriverId: _known?.id,
       );
       if (mounted) Navigator.of(context).pop();
     } on SaveError catch (e) {
@@ -149,23 +182,47 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
             _Section(
               label: 'Driver and vehicle',
               children: [
-                TextFormField(
-                  controller: _driver,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(labelText: 'Driver name'),
-                  validator: (s) => (s ?? '').trim().isEmpty ? 'Enter the driver\'s name.' : null,
-                ),
-                TextFormField(
-                  controller: _phone,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'Phone number',
-                    helperText: 'Used to call or message the driver. Saved as +250 …',
+                if (_editing || _known != null)
+                  _DriverSummary(
+                    name: _known?.name ?? widget.vehicle!.driverName,
+                    phone: _known?.phone ?? widget.vehicle!.phone,
+                    names: _known?.momoUsernames ?? widget.vehicle!.momoUsernames,
+                    note: _editing
+                        ? (widget.repo.isOwner
+                              ? "Change or edit the driver from the bike's page, in its menu."
+                              : 'Only an owner can change the driver or his MoMo names.')
+                        : _known!.isFormer
+                        ? 'Already known. What he owes from before stays on his old bike.'
+                        : 'He drives ${_known!.currentPlate}: from the start date he moves to this bike.',
+                    onClear: _editing ? null : () => setState(() => _known = null),
                   ),
-                  validator: (s) => normalizePhone(s ?? '') == null
-                      ? 'Enter a full phone number, like 0788 123 456 or +250 788 123 456.'
-                      : null,
-                ),
+                if (!_editing && _known == null) ...[
+                  TextFormField(
+                    controller: _driver,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(labelText: 'Driver name'),
+                    validator: (s) => (s ?? '').trim().isEmpty ? 'Enter the driver\'s name.' : null,
+                  ),
+                  TextFormField(
+                    controller: _phone,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Phone number',
+                      helperText: 'Used to call or message the driver. Saved as +250 …',
+                    ),
+                    validator: (s) => normalizePhone(s ?? '') == null
+                        ? 'Enter a full phone number, like 0788 123 456 or +250 788 123 456.'
+                        : null,
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _pickKnown,
+                      icon: const Icon(Icons.person_search_outlined),
+                      label: const Text('Pick a driver already known'),
+                    ),
+                  ),
+                ],
                 TextFormField(
                   controller: _plate,
                   textCapitalization: TextCapitalization.characters,
@@ -175,46 +232,47 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
                 ),
               ],
             ),
-            _Section(
-              label: 'MoMo usernames',
-              help:
-                  'Type each name exactly as it appears in the M-Money SMS, including "Xxx". '
-                  'Add more than one if the driver sometimes pays from another number.',
-              children: [
-                if (_usernames.isNotEmpty)
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+            if (!_editing && _known == null)
+              _Section(
+                label: 'MoMo usernames',
+                help:
+                    'Type each name exactly as it appears in the M-Money SMS, including "Xxx". '
+                    'Add more than one if the driver sometimes pays from another number.',
+                children: [
+                  if (_usernames.isNotEmpty)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final u in _usernames)
+                          InputChip(
+                            label: Text(u, style: const TextStyle(fontWeight: FontWeight.w600)),
+                            backgroundColor: Palette.muteBg,
+                            side: BorderSide.none,
+                            deleteButtonTooltipMessage: 'Remove $u',
+                            onDeleted: () => setState(() => _usernames = [..._usernames]..remove(u)),
+                          ),
+                      ],
+                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final u in _usernames)
-                        InputChip(
-                          label: Text(u, style: const TextStyle(fontWeight: FontWeight.w600)),
-                          backgroundColor: Palette.muteBg,
-                          side: BorderSide.none,
-                          deleteButtonTooltipMessage: 'Remove $u',
-                          onDeleted: () => setState(() => _usernames = [..._usernames]..remove(u)),
-                        ),
-                    ],
-                  ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _username,
-                        onSubmitted: (_) => _addUsername(),
-                        decoration: InputDecoration(
-                          hintText: _usernames.isEmpty ? 'e.g. Xxx MUGABO' : 'Add another username',
-                          errorText: _usernameError,
+                      Expanded(
+                        child: TextField(
+                          controller: _username,
+                          onSubmitted: (_) => _addUsername(),
+                          decoration: InputDecoration(
+                            hintText: _usernames.isEmpty ? 'e.g. Xxx MUGABO' : 'Add another username',
+                            errorText: _usernameError,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(onPressed: _addUsername, child: const Text('Add')),
-                  ],
-                ),
-              ],
-            ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(onPressed: _addUsername, child: const Text('Add')),
+                    ],
+                  ),
+                ],
+              ),
             _Section(
               label: 'Payment',
               children: [
@@ -327,6 +385,48 @@ class _VehicleFormScreenState extends State<VehicleFormScreen> {
       ),
     );
   }
+}
+
+class _DriverSummary extends StatelessWidget {
+  const _DriverSummary({
+    required this.name,
+    required this.phone,
+    required this.names,
+    required this.note,
+    this.onClear,
+  });
+  final String name;
+  final String phone;
+  final List<String> names;
+  final String note;
+  final VoidCallback? onClear;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+    decoration: BoxDecoration(color: Palette.ground, borderRadius: BorderRadius.circular(12)),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(
+                [if (phone.trim().isNotEmpty) displayPhone(phone), ...names].join(' · '),
+                style: const TextStyle(fontSize: 13, color: Palette.ink2),
+              ),
+              const SizedBox(height: 6),
+              Text(note, style: const TextStyle(fontSize: 13)),
+            ],
+          ),
+        ),
+        if (onClear != null) IconButton(tooltip: 'Someone else', icon: const Icon(Icons.close), onPressed: onClear),
+      ],
+    ),
+  );
 }
 
 class _Section extends StatelessWidget {

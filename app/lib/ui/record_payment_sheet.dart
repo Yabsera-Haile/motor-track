@@ -8,15 +8,17 @@ import '../format.dart';
 import '../theme.dart';
 import 'inputs.dart';
 
-/// Opens the "Record payment" sheet for a cash (or other) payment.
-Future<void> showRecordPayment(BuildContext context, Repo repo, Vehicle vehicle) async {
+/// Opens the "Record payment" sheet for a cash (or other) payment. With
+/// [assignment]: for that driver's time on the bike (a former driver paying
+/// what he owes), not the bike's driver now.
+Future<void> showRecordPayment(BuildContext context, Repo repo, Vehicle vehicle, {Assignment? assignment}) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Palette.surface,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-    builder: (_) => _RecordPaymentSheet(repo: repo, vehicle: vehicle),
+    builder: (_) => _RecordPaymentSheet(repo: repo, vehicle: vehicle, assignment: assignment),
   );
   if (saved == true && context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Payment saved for ${vehicle.plate}.')));
@@ -24,19 +26,22 @@ Future<void> showRecordPayment(BuildContext context, Repo repo, Vehicle vehicle)
 }
 
 class _RecordPaymentSheet extends StatefulWidget {
-  const _RecordPaymentSheet({required this.repo, required this.vehicle});
+  const _RecordPaymentSheet({required this.repo, required this.vehicle, this.assignment});
   final Repo repo;
   final Vehicle vehicle;
+  final Assignment? assignment;
 
   @override
   State<_RecordPaymentSheet> createState() => _RecordPaymentSheetState();
 }
 
 class _RecordPaymentSheetState extends State<_RecordPaymentSheet> {
-  late final _amount = TextEditingController(text: rwf(widget.vehicle.amount));
+  late final _amount = TextEditingController(
+    text: rwf(widget.assignment == null ? widget.vehicle.amount : widget.assignment!.owed),
+  );
   final _note = TextEditingController();
   final _txId = TextEditingController();
-  late final Future<List<DueRow>> _open = widget.repo.openDues(widget.vehicle.id);
+  late final Future<List<DueRow>> _open = widget.repo.openDues(widget.vehicle.id, assignmentId: widget.assignment?.id);
   PaymentSource _source = PaymentSource.cash;
   late String? _holder = widget.repo.me?.id;
   DateTime _when = kigaliNow();
@@ -57,7 +62,7 @@ class _RecordPaymentSheetState extends State<_RecordPaymentSheet> {
     final d = await showDatePicker(
       context: context,
       initialDate: _when,
-      firstDate: widget.vehicle.startDate.subtract(const Duration(days: 1)),
+      firstDate: (widget.assignment?.startDate ?? widget.vehicle.startDate).subtract(const Duration(days: 1)),
       lastDate: kigaliNow(),
     );
     if (d == null || !mounted) return;
@@ -91,6 +96,7 @@ class _RecordPaymentSheetState extends State<_RecordPaymentSheet> {
         heldById: _holder,
         note: _note.text,
         txId: _txId.text,
+        assignmentId: widget.assignment?.id,
       );
       if (mounted) Navigator.of(context).pop(true);
     } on SaveError catch (e) {
@@ -127,7 +133,12 @@ class _RecordPaymentSheetState extends State<_RecordPaymentSheet> {
                 PlateChip(v.plate, small: true),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(v.driverName, style: const TextStyle(fontSize: 14, color: Palette.ink2)),
+                  child: Text(
+                    widget.assignment == null
+                        ? v.driverName
+                        : '${widget.assignment!.driverName} · ${widget.assignment!.dates}',
+                    style: const TextStyle(fontSize: 14, color: Palette.ink2),
+                  ),
                 ),
               ],
             ),

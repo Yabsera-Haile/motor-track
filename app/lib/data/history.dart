@@ -21,6 +21,8 @@ class DueRow {
     this.excuseReason,
     this.excuseNote,
     this.arrearsClearedAt,
+    this.assignmentId,
+    this.writtenOffAmount = 0,
   }) : periodStart = periodStart ?? dueDate,
        periodEnd = periodEnd ?? dueDate;
 
@@ -48,6 +50,12 @@ class DueRow {
   /// A missed or partial day paid in full later: when (v_dues.arrears_cleared_at).
   final DateTime? arrearsClearedAt;
 
+  /// The driver's assignment this day belongs to (0.11.0).
+  final String? assignmentId;
+
+  /// Taken off the day by a write-off.
+  final int writtenOffAmount;
+
   int get remaining => amountDue - amountPaid;
 
   bool covers(DateTime day) => !day.isBefore(periodStart) && !day.isAfter(periodEnd);
@@ -68,6 +76,8 @@ class DueRow {
     excuseReason: r['excuse_id'] == null ? null : ExcuseReason.fromDb(r['excuse_reason'] as String?),
     excuseNote: r['excuse_note'] as String?,
     arrearsClearedAt: r['arrears_cleared_at'] == null ? null : DateTime.parse(r['arrears_cleared_at'] as String),
+    assignmentId: r['assignment_id'] as String?,
+    writtenOffAmount: (r['written_off_amount'] as num?)?.toInt() ?? 0,
   );
 }
 
@@ -87,6 +97,10 @@ class PaymentRow {
     this.note,
     this.forDate,
     this.forArrears = false,
+    this.vehicleId,
+    this.assignmentId,
+    this.forAssignmentId,
+    this.elsewhere = const [],
   });
 
   final String id;
@@ -106,18 +120,48 @@ class PaymentRow {
   /// Ignored when [forDate] is set.
   final bool forArrears;
 
-  /// Placed by a choice of the team, not automatically.
-  bool get placedByTeam => forDate != null || forArrears;
+  /// The bike and assignment it was paid for (0.11.0).
+  final String? vehicleId;
+  final String? assignmentId;
 
-  int get credit => amount - covers.fold(0, (t, c) => t + c.$2);
+  /// "Count for an earlier bike": that assignment of the same driver got this money first.
+  final String? forAssignmentId;
+
+  /// Days of another bike it paid (vehicle id, day, amount): with [forAssignmentId].
+  final List<(String, DateTime, int)> elsewhere;
+
+  /// Placed by a choice of the team, not automatically.
+  bool get placedByTeam => forDate != null || forArrears || forAssignmentId != null;
+
+  int get credit => amount - covers.fold<int>(0, (t, c) => t + c.$2) - elsewhere.fold<int>(0, (t, c) => t + c.$3);
+
+  /// The payment's select with its allocations, for [PaymentRow.fromRow].
+  static const columns =
+      'id, amount, paid_at, source, tx_id, held_by_member_id, recorded_by_member_id, note, for_date, for_arrears, '
+      'vehicle_id, assignment_id, for_assignment_id, allocations(amount, dues(due_date, vehicle_id))';
 
   factory PaymentRow.fromRow(Map<String, dynamic> r) {
-    final allocations =
-        ((r['allocations'] as List?) ?? const [])
-            .map((a) => (parseDate((a['dues'] as Map<String, dynamic>)['due_date'] as String), a['amount'] as int))
-            .toList()
-          ..sort((a, b) => a.$1.compareTo(b.$1));
+    final vehicle = r['vehicle_id'] as String?;
+    final all = [
+      for (final a in (r['allocations'] as List?) ?? const [])
+        (
+          (a['dues'] as Map<String, dynamic>)['vehicle_id'] as String?,
+          parseDate((a['dues'] as Map<String, dynamic>)['due_date'] as String),
+          a['amount'] as int,
+        ),
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+    final allocations = [
+      for (final a in all)
+        if (vehicle == null || a.$1 == null || a.$1 == vehicle) (a.$2, a.$3),
+    ];
     return PaymentRow(
+      vehicleId: vehicle,
+      assignmentId: r['assignment_id'] as String?,
+      forAssignmentId: r['for_assignment_id'] as String?,
+      elsewhere: [
+        for (final a in all)
+          if (vehicle != null && a.$1 != null && a.$1 != vehicle) (a.$1!, a.$2, a.$3),
+      ],
       id: r['id'] as String,
       amount: r['amount'] as int,
       paidAt: DateTime.parse(r['paid_at'] as String),
@@ -134,6 +178,11 @@ class PaymentRow {
 
   /// "Paid Fri 30 Oct + Sat 31 Oct", "Paid Tue 3 Nov · 6,000 credit", "Kept as credit".
   String get coverText {
+    if (elsewhere.isNotEmpty) {
+      final other = 'Paid ${elsewhere.length} day${elsewhere.length == 1 ? '' : 's'} on an earlier bike';
+      final here = covers.isEmpty ? '' : ' + ${covers.map((c) => shortDate(c.$1)).take(3).join(' + ')}';
+      return credit > 0 ? '$other$here · ${rwf(credit)} credit' : '$other$here';
+    }
     if (covers.isEmpty) return credit > 0 ? 'Kept as credit for later days' : 'Not applied';
     final days = covers.length <= 3
         ? covers.map((c) => shortDate(c.$1)).join(' + ')
@@ -225,8 +274,16 @@ DayCell cellForStatus(DueStatus status, {bool paidLater = false}) => dayCell(sta
   return switch (due.status) {
     DueStatus.rest => ('$title · Rest day', 'No payment expected.'),
     DueStatus.excused => ('$title · Excused', 'Owes nothing.'),
+    DueStatus.writtenOff => (
+      '$title · Written off',
+      '${rwf(due.writtenOffAmount)} RWF written off'
+          '${due.amountPaid > 0 ? ' after ${rwf(due.amountPaid)} was paid' : ''}. Nothing more is owed.',
+    ),
     DueStatus.onTime => ('$title · Paid on time', '${rwf(due.amountDue)} RWF by $deadline. ${coveredBy()}'),
-    DueStatus.late => ('$title · Paid late', 'After the $deadline deadline, before $cutoff. $nothingSent${coveredBy()}'),
+    DueStatus.late => (
+      '$title · Paid late',
+      'After the $deadline deadline, before $cutoff. $nothingSent${coveredBy()}',
+    ),
     DueStatus.open when due.dueDate.isBefore(today) => (
       '$title · Still open',
       'Nothing received yet. Money sent until $cutoff goes to this day first.',
@@ -255,7 +312,7 @@ DayCell cellForStatus(DueStatus status, {bool paidLater = false}) => dayCell(sta
       '$title · Missed',
       due.remaining > 0
           ? 'Nothing reached this day by $cutoff. ${rwf(due.remaining)} RWF still owed.'
-              '${due.sentInPeriod > 0 ? ' The ${rwf(due.sentInPeriod)} sent that day went to other days.' : ''}'
+                '${due.sentInPeriod > 0 ? ' The ${rwf(due.sentInPeriod)} sent that day went to other days.' : ''}'
           : 'Nothing reached this day by $cutoff${cleared()}.',
     ),
   };

@@ -180,7 +180,7 @@ DayCell dayCell(DueStatus s, {bool paidLater = false}) => switch (s) {
   DueStatus.missed => paidLater ? DayCell.missPaid : DayCell.miss,
   DueStatus.open => DayCell.due,
   DueStatus.rest => DayCell.rest,
-  DueStatus.excused => DayCell.excused,
+  DueStatus.excused || DueStatus.writtenOff => DayCell.excused,
 };
 
 /// The numbers at the top of Home.

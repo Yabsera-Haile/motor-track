@@ -11,6 +11,7 @@ import '../reader/reader_service.dart';
 import '../theme.dart';
 import 'alerts_screen.dart';
 import 'call_driver.dart';
+import 'driver_screen.dart';
 import 'message_driver_sheet.dart';
 import 'reader_setup_screen.dart';
 import 'record_payment_sheet.dart';
@@ -96,6 +97,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   alerts: repo.openAlerts,
                   onAlerts: () =>
                       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AlertsScreen(repo: repo))),
+                  formerOwing: repo.formerDriversOwing.length,
+                  onDrivers: () =>
+                      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DriversScreen(repo: repo))),
                 ),
                 const SizedBox(height: 8),
                 _SummaryCard(
@@ -199,6 +203,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         onToggle: (on) => repo.setActive(v, on),
                         onEdit: () => _openForm(v),
                         onDelete: () => confirmDelete(context, repo, v),
+                        noDriver: repo.assignments.isNotEmpty && repo.currentAssignment(v.id) == null,
                       ),
                     ),
               ],
@@ -211,10 +216,20 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.day, required this.alerts, required this.onAlerts});
+  const _Header({
+    required this.day,
+    required this.alerts,
+    required this.onAlerts,
+    required this.onDrivers,
+    this.formerOwing = 0,
+  });
   final DateTime day;
   final int alerts;
   final VoidCallback onAlerts;
+  final VoidCallback onDrivers;
+
+  /// Former drivers who still owe.
+  final int formerOwing;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -232,6 +247,16 @@ class _Header extends StatelessWidget {
               const SizedBox(height: 2),
               const Text('Today', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
             ],
+          ),
+        ),
+        IconButton(
+          tooltip: formerOwing == 0 ? 'Drivers' : 'Drivers, $formerOwing former drivers owe',
+          onPressed: onDrivers,
+          icon: Badge(
+            isLabelVisible: formerOwing > 0,
+            label: Text('$formerOwing'),
+            backgroundColor: Palette.warn,
+            child: const Icon(Icons.badge_outlined, size: 26),
           ),
         ),
         IconButton(
