@@ -134,6 +134,10 @@ select is(pg_temp.try(2, $$update public.settings set deadline_time = '19:00', m
 select is(pg_temp.try(2, $$update public.settings set id = id$$), '42501', 'settings: nothing else');
 select is(pg_temp.try(2, $$update public.vehicles set plate = 'RD 203 B', is_active = true,
   deleted_at = null$$), 'ok', 'vehicles: the vehicle form, switch, delete');
+-- vehicles_before() runs as the phone: what it calls must be executable by it
+-- (a plan cached earlier in this session by the superuser would hide it).
+select ok(has_function_privilege('authenticated', 'private.clean_usernames(text[])', 'execute'),
+  'vehicles: the form trigger can tidy MoMo names as the phone');
 select is(pg_temp.try(2, $$update public.vehicles set momo_usernames = '{ERIC}'$$), 'P0001',
   'vehicles: a driver''s MoMo names change only with update_driver (0.11.0: the old app is told to update)');
 select is(pg_temp.try(2, $$update public.vehicles set dues_through = '2020-01-01'$$), '42501', 'vehicles: no dues_through');
