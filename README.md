@@ -2,7 +2,7 @@
 
 An internal Android app for a small motorbike rental business. Each driver pays a daily rent by MTN MoMo. Motor Track reads the M-Money SMS on the phone that receives the money, marks each driver as paid, alerts the team when someone is late or short, and reports on collections and bank deposits.
 
-**Version 0.12.1** · Android · Flutter app + free Supabase backend + Firebase push notifications
+**Version 0.12.2** · Android · Flutter app + free Supabase backend + Firebase push notifications
 
 <p>
   <img src="docs/screenshots/03-home.png" width="240" alt="Home screen: today's collection and vehicle cards">
