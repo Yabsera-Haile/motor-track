@@ -51,7 +51,8 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val nowReadable = review.filter {
             if (!it.address.equals(sender, ignoreCase = true)) return@filter false
             val p = parser.parse(it.body) ?: return@filter false
-            it.reason != ReviewSms.UNKNOWN_NAME || ReaderParser.normName(p.name) in store.usernames
+            (it.reason != ReviewSms.UNKNOWN_NAME && it.reason != ReviewSms.FORMER_DRIVER) ||
+                ReaderParser.normName(p.name) in store.usernames
         }
         if (nowReadable.isNotEmpty()) {
             store.addToQueue(nowReadable.map(ReviewSms::toQueued))
@@ -72,6 +73,7 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             store.usernames = sync.usernames.map(ReaderParser::normName).toSet()
             // A server older than 0.8.0 sends no rates; then the app's copy stays.
             if (sync.rates.isNotEmpty()) store.rates = sync.rates.toSet()
+            store.reviewNames = sync.reviewNames.map(ReaderParser::normName).toSet()
         } catch (e: IOException) {
             store.lastError = "Couldn't reach the server. Will try again."
             return Result.retry()
@@ -116,8 +118,10 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             if (name !in store.usernames) {
                 // On no bike: a person looks at it if it seems like a driver's payment, else it's skipped.
                 handled++
-                if (name !in ignored && ReaderParser.looksLikeDriver(name, p.amount, store.usernames, rates)) {
-                    store.addToReview(listOf(toReview(sms, ReviewSms.UNKNOWN_NAME)))
+                // A former driver who still owes: a person picks him (what he pays goes to his old bike).
+                val reason = ReaderParser.reviewReason(name, p.amount, store.usernames, store.reviewNames, ignored, rates)
+                if (reason != null) {
+                    store.addToReview(listOf(toReview(sms, reason)))
                 } else {
                     skipped++
                     recent.add(id)
@@ -130,6 +134,12 @@ class ReaderWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     "bad_key" -> {
                         turnOff(context, store, "This phone's Reader was turned off. Set it up again in Settings.")
                         return Result.success()
+                    }
+                    // The server says a person must pick the driver: kept, not marked handled.
+                    "needs_review" -> {
+                        store.addToReview(listOf(toReview(sms, ReviewSms.FORMER_DRIVER)))
+                        handled++
+                        continue
                     }
                 }
                 recent.add(id)

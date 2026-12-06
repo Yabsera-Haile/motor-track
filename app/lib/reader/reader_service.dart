@@ -148,6 +148,7 @@ class ReviewSms {
     required this.body,
     required this.date,
     this.unknownName = false,
+    this.formerDriver = false,
     this.parsed,
   });
 
@@ -165,6 +166,9 @@ class ReviewSms {
   /// Read by a template, but the name is on no bike.
   final bool unknownName;
 
+  /// The name is a former driver's who still owes (0.11.0): pick him, his payment goes to his old bike.
+  final bool formerDriver;
+
   /// What the phone's templates read, when one fits.
   final FallbackFields? parsed;
 
@@ -178,6 +182,7 @@ class ReviewSms {
     body: m['body'] as String? ?? '',
     date: DateTime.fromMillisecondsSinceEpoch((m['date'] as num).toInt(), isUtc: true),
     unknownName: m['reason'] == 'unknown_name',
+    formerDriver: m['reason'] == 'former_driver',
     parsed: switch (m['parsed']) {
       final Map<Object?, Object?> p => FallbackFields(
         amount: (p['amount'] as num?)?.toInt(),

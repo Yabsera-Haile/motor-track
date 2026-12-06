@@ -71,6 +71,25 @@ class ReaderParser(regex: String, private val groups: List<String>) {
             return s.length > 1 && usernames.any { surname(it) == s }
         }
 
+        /**
+         * A payment from a name on no bike now ([name] normalized): [ReviewSms.FORMER_DRIVER]
+         * for a former driver who still owes, [ReviewSms.UNKNOWN_NAME] when it looks like a
+         * driver's, null to skip it. Names marked "Not a driver" are always skipped.
+         */
+        fun reviewReason(
+            name: String,
+            amount: Int,
+            usernames: Set<String>,
+            reviewNames: Set<String>,
+            ignored: Set<String>,
+            rates: Set<Int>,
+        ): String? = when {
+            name in ignored -> null
+            name in reviewNames -> ReviewSms.FORMER_DRIVER
+            looksLikeDriver(name, amount, usernames, rates) -> ReviewSms.UNKNOWN_NAME
+            else -> null
+        }
+
         /** "2026-11-02 19:57:24" in Kigali (UTC+2, no daylight saving) to epoch millis. */
         fun kigaliMillis(text: String): Long? {
             val m = dateTime.find(text) ?: return null
