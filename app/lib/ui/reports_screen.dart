@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../data/spells.dart' show calendarDriverLines;
+import '../data/spells.dart' show calendarDriverLines, stillOwesText;
 import '../data/history.dart' show dateOnlyLabel;
 import '../data/report.dart';
 import '../data/repo.dart';
@@ -590,9 +590,9 @@ class _VehicleBar extends StatelessWidget {
                 style: _small,
               ),
             ],
-            if (row.drivers.length >= 2) ...[
-              const SizedBox(height: 8),
-              for (final d in row.drivers)
+            if (row.mainDrivers.length >= 2 || row.owing.isNotEmpty) const SizedBox(height: 8),
+            if (row.mainDrivers.length >= 2) ...[
+              for (final d in row.mainDrivers)
                 SpellRow(
                   spell: d.spell,
                   today: today,
@@ -611,6 +611,14 @@ class _VehicleBar extends StatelessWidget {
                       : null,
                 ),
             ],
+            // A former driver whose unpaid days are in the bike's "owed now".
+            for (final d in row.owing)
+              SpellRow(
+                spell: d.spell,
+                today: today,
+                figures: const [],
+                note: stillOwesText(d.spell, amounts: true, capital: true),
+              ),
           ],
         ),
       ),
@@ -656,7 +664,7 @@ class _Calendar extends StatelessWidget {
                     ),
                   ),
                   // Two or more drivers in the period: who drove when, one per line.
-                  if (row.drivers.length > 1) ...[
+                  if (row.mainDrivers.length > 1) ...[
                     const SizedBox(height: 4),
                     for (final line in calendarDriverLines(row.drivers.map((d) => d.spell)))
                       Text(line, style: const TextStyle(fontSize: 11, color: Palette.ink2)),
@@ -687,8 +695,8 @@ class _SummaryTable extends StatelessWidget {
         for (final row in report.rows) ...[
           _TableRow([row.vehicle.plate, rwf(row.collected), rate(row.rate), '${row.missed}', '${row.late}']),
           // Several drivers in the period: each one's own figures under the bike.
-          if (row.drivers.length > 1)
-            for (final d in row.drivers)
+          if (row.mainDrivers.length > 1)
+            for (final d in row.mainDrivers)
               _TableRow([
                 d.spell.isFormer ? '${d.spell.driverName} · former' : d.spell.driverName,
                 if (d.spell.hasDays)

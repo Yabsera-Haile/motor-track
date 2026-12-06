@@ -354,9 +354,23 @@ select is((select jsonb_agg(d ->> 'name') from jsonb_array_elements(pg_temp.mrow
   '["Moses", "Jean"]'::jsonb, 'a former driver who paid back in the period is listed (with no days in it)');
 select is((select d ->> 'shown_from' from jsonb_array_elements(pg_temp.mrow('2026-11-12', '2026-11-16', 'TD 912 S') -> 'drivers') d
            where d ->> 'name' = 'Jean'), null, '... no days in the period');
-select is((select jsonb_build_object('only', r ->> 'driver_name', 'drivers', jsonb_array_length(r -> 'drivers'))
+select is((select jsonb_build_object('only', r ->> 'driver_name', 'drivers',
+                                     (select jsonb_agg(d ->> 'name') from jsonb_array_elements(r -> 'drivers') d
+                                      where not (d ->> 'owes_only')::boolean))
            from pg_temp.mrow('2026-11-10', '2026-11-16', 'TD 777') r),
-  '{"only": "Tom", "drivers": 1}'::jsonb, 'one driver in the period: the bike reads as before');
+  '{"only": "Tom", "drivers": ["Tom"]}'::jsonb, 'one driver in the period: the bike reads as before');
+-- (20261210000000) Sam left TD 777 on Sun 8 Nov owing 2 days: he is listed under it after
+-- his time too, for what he still owes at the period's end. Managers: days, never amounts.
+select is((select jsonb_build_object('name', d ->> 'name', 'state', d ->> 'state', 'owes_only', d -> 'owes_only',
+                                     'days', d -> 'owes_days', 'oldest', d ->> 'owes_oldest',
+                                     'payback_only', d -> 'payback_only', 'from', d ->> 'shown_from')
+           from jsonb_array_elements(pg_temp.mrow('2026-11-10', '2026-11-16', 'TD 777') -> 'drivers') d
+           where d ->> 'name' = 'Sam'),
+  '{"name": "Sam", "state": "former", "owes_only": true, "days": 2, "oldest": "2026-11-07",
+    "payback_only": false, "from": null}'::jsonb,
+  'manager report: a former driver who still owes is listed after his time, with the days he owes');
+select is((select jsonb_agg(d ->> 'name') from jsonb_array_elements(pg_temp.mrow('2026-11-16', '2026-11-16', 'TD 912 S') -> 'drivers') d),
+  '["Moses"]'::jsonb, '... but not one who owes nothing (Paul, Jean)');
 select is((select jsonb_agg(p -> 'assignment_id' order by o)
            from jsonb_array_elements(pg_temp.mrow('2026-11-02', '2026-11-16', 'TD 912 S') -> 'weekly') with ordinality w(x, n),
                 jsonb_array_elements(w.x -> 'parts') with ordinality q(p, o)
@@ -385,6 +399,23 @@ select is((select jsonb_build_object('on_time', p -> 'on_time', 'missed', p -> '
            from jsonb_array_elements(public.owner_report('2026-11-09', '2026-11-15', 'week')) r, jsonb_array_elements(r -> 'parts') p
            where r ->> 'plate' = 'TD 912 S' and p ->> 'driver_name' = 'Jean'),
   '{"on_time": 1, "missed": 1}'::jsonb, 'owner report: a driver''s own days');
+select is((select jsonb_build_object('owes_only', p -> 'owes_only', 'amount', p -> 'owes_amount', 'days', p -> 'owes_days',
+                                     'arrears_end', p -> 'arrears_end_amount')
+           from jsonb_array_elements(public.owner_report('2026-11-09', '2026-11-15', 'week')) r, jsonb_array_elements(r -> 'parts') p
+           where r ->> 'plate' = 'TD 777' and p ->> 'driver_name' = 'Sam'),
+  (select jsonb_build_object('owes_only', true, 'amount', owed, 'days', days_owed, 'arrears_end', owed)
+   from public.v_assignments where id = pg_temp.asg('Sam', 3)),
+  'owner report: a former driver who still owes is a part of his bike after his time, with the amount');
+select is((select count(*)::int from jsonb_array_elements(public.owner_report('2026-11-02', '2026-11-16', 'week')) r
+           where jsonb_array_length(r -> 'parts') > 0
+             and (r ->> 'arrears_end_amount')::int
+                 <> (select sum((p ->> 'arrears_end_amount')::int) from jsonb_array_elements(r -> 'parts') p)),
+  0, 'a bike''s arrears at the end of each week are the sum of its drivers''');
+select is((select count(*)::int from jsonb_array_elements(public.owner_report('2026-11-01', '2026-11-30', 'month')) r
+           where jsonb_array_length(r -> 'parts') > 0
+             and (r ->> 'arrears_end_amount')::int
+                 <> (select sum((p ->> 'arrears_end_amount')::int) from jsonb_array_elements(r -> 'parts') p)),
+  0, '... and of the month');
 
 -- Collected = paid for the period's days / what they owed. TD 918 S, week of 9 Nov:
 -- Moses owed Mon 9, Tue 10, Wed 11 (18,000). FT-M13 (18,000, sent Fri 13) paid

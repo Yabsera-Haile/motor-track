@@ -491,4 +491,145 @@ void main() {
       expect(rankDrivers(rows).map((d) => d.driverName), ['Didier']);
     });
   });
+
+  // TD 912 S, week of 30 Nov: Didier left on 29 Nov still owing Tue 24 Nov (6,000), Alice
+  // starts on 7 Dec. The bike owes 6,000 that week, so Didier is named under it.
+  group('a former driver who still owes is listed under his bike', () {
+    final owing = Assignment(
+      id: 'a-didier',
+      vehicleId: 'v1',
+      plate: 'TD 912 S',
+      driverId: 'd-didier',
+      driverName: 'Didier',
+      startDate: DateTime(2026, 10, 27),
+      endDate: DateTime(2026, 11, 29),
+      state: AssignmentState.ended,
+      owed: 6000,
+      daysOwed: 1,
+      oldestOwed: DateTime(2026, 11, 24),
+    );
+    final week = ReportPeriod.custom(DateTime(2026, 11, 30), today, today);
+
+    test('owner Collections: after his time, with the amount and the day', () {
+      final bike = CollectionsReport.build(
+        data(),
+        week,
+        assignments: [owing, alice, eric],
+        today: today,
+      ).rows.firstWhere((r) => r.vehicle.id == 'v1');
+      expect(bike.mainDrivers.map((d) => d.spell.driverName), ['Alice']);
+      expect(bike.owing.map((d) => d.spell.driverName), ['Didier']);
+      final d = bike.owing.single.spell;
+      expect([d.tag, d.datesText(today)], ['former', 'Drove 27 Oct – 29 Nov']);
+      expect(stillOwesText(d, amounts: true, capital: true), 'Still owes 6,000 RWF · 1 day (Tue 24 Nov)');
+      // He isn't one of the period's drivers: the bike still reads as Alice's.
+      expect([bike.header.title, bike.header.line], ['TD 912 S · Alice', 'Starts 7 Dec · no days yet']);
+      expect(calendarDriverLines(bike.drivers.map((d) => d.spell)), ['Alice from 7 Dec']);
+    });
+
+    test('... not when he drove in the period (he is listed anyway), nor when he owes nothing', () {
+      final nov = CollectionsReport.build(data(), november, assignments: [owing, alice, eric], today: today);
+      expect(nov.rows.firstWhere((r) => r.vehicle.id == 'v1').owing, isEmpty);
+      final paid = build(week).rows.firstWhere((r) => r.vehicle.id == 'v1');
+      expect(paid.drivers.map((d) => d.spell.driverName), ['Alice']);
+    });
+
+    test('manager report: days only, never an amount', () {
+      final row = ManagerReportRow.fromJson({
+        'vehicle_id': 'v1',
+        'plate': 'TD 912 S',
+        'driver_name': 'Alice',
+        'current_driver_name': 'Alice',
+        'is_active': true,
+        'drivers': [
+          {
+            'assignment_id': 'a-alice',
+            'name': 'Alice',
+            'start_date': '2026-12-07',
+            'state': 'current',
+            'days': 0,
+            'owes_only': false,
+            'owes_days': 0,
+          },
+          {
+            'assignment_id': 'a-didier',
+            'name': 'Didier',
+            'start_date': '2026-10-27',
+            'end_date': '2026-11-29',
+            'state': 'former',
+            'days': 0,
+            'payback_only': false,
+            'owes_only': true,
+            'owes_days': 1,
+            'owes_oldest': '2026-11-24',
+          },
+        ],
+        'weekly': <Map<String, dynamic>>[],
+      });
+      expect(row.mainDrivers.map((d) => d.spell.driverName), ['Alice']);
+      expect(row.owing.map((d) => d.spell.driverName), ['Didier']);
+      expect(row.header.title, 'TD 912 S · Alice');
+      final d = row.owing.single.spell;
+      expect(d.owesAmount, isNull);
+      expect(stillOwesText(d, amounts: false, capital: true), 'Still owes 1 day (Tue 24 Nov)');
+      expect(stillOwesText(d, amounts: true), 'still owes 1 day (Tue 24 Nov)', reason: 'no amount to show');
+    });
+
+    test('several days: since the oldest', () {
+      final s = ReportSpell(
+        assignmentId: 'a',
+        driverName: 'Didier',
+        startDate: DateTime(2026, 10, 27),
+        state: SpellState.former,
+        owesDays: 3,
+        owesOldest: DateTime(2026, 11, 24),
+        owesAmount: 18000,
+      );
+      expect(stillOwesText(s, amounts: true), 'still owes 18,000 RWF · 3 days (since Tue 24 Nov)');
+      expect(stillOwesText(s, amounts: false), 'still owes 3 days (since Tue 24 Nov)');
+    });
+
+    test('ranking: a former driver shows what he still owed at the end of the range', () {
+      Map<String, dynamic> didier(String from, String to, {bool owesOnly = false, int onTime = 0, int missed = 0}) => {
+        'assignment_id': 'a-didier',
+        'driver_name': 'Didier',
+        'start_date': '2026-10-27',
+        'end_date': '2026-11-29',
+        'shown_from': owesOnly ? null : from,
+        'shown_to': owesOnly ? null : to,
+        'state': 'former',
+        'on_time': onTime,
+        'missed': missed,
+        'owes_only': owesOnly,
+        'owes_days': 1,
+        'owes_oldest': '2026-11-24',
+        'owes_amount': 6000,
+        'arrears_end_amount': 6000,
+      };
+      final rows = [
+        PeriodRow.parse({
+          'vehicle_id': 'v1',
+          'plate': 'TD 912 S',
+          'driver_name': 'Didier',
+          'period_start': '2026-11-23',
+          'period_end': '2026-11-29',
+          'parts': [didier('2026-11-23', '2026-11-29', onTime: 6, missed: 1)],
+        }),
+        PeriodRow.parse({
+          'vehicle_id': 'v1',
+          'plate': 'TD 912 S',
+          'driver_name': 'Alice',
+          'period_start': '2026-11-30',
+          'period_end': '2026-12-06',
+          'arrears_end_amount': 6000,
+          'parts': [didier('2026-11-30', '2026-12-06', owesOnly: true)],
+        }),
+      ];
+      final s = rankingSections(rows);
+      expect(s.former.map((d) => (d.driverName, d.stillOwes)), [
+        ('Didier', 'still owes 6,000 RWF · 1 day (Tue 24 Nov)'),
+      ]);
+      expect(s.former.single.settled, 7, reason: 'his week after leaving adds no days');
+    });
+  });
 }

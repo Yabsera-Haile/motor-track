@@ -303,6 +303,11 @@ class VehicleTotals {
   /// Who drives it now; null: nobody.
   final String? currentDriverName;
 
+  /// The period's drivers (who drove or paid in it), and former drivers listed
+  /// only for what they still owe.
+  List<DriverTally> get mainDrivers => [for (final d in drivers) if (!d.spell.owesOnly) d];
+  List<DriverTally> get owing => [for (final d in drivers) if (d.spell.owesOnly) d];
+
   /// "TD 912 S · Didier" + former, or "TD 912 S" with "2 drivers in this period".
   SpellHeader get header => drivers.isEmpty
       ? SpellHeader(title: '${vehicle.plate} · ${vehicle.driverName}')
@@ -537,7 +542,9 @@ class CollectionsReport {
 /// now. The same rule as the database's private.report_spells(): everyone who
 /// drove it in the period, the current driver when the period runs up to
 /// today, and anyone whose payment in the period counts for the bike. So the
-/// bike's money is always the sum of its drivers'.
+/// bike's money is always the sum of its drivers'. Also a former driver who
+/// left before the period and still owes (owesOnly): this report's "owed now"
+/// counts his days, so he is named under the bike with what he owes now.
 (List<ReportSpell>, String?) periodSpells(
   String vehicleId,
   List<Assignment> assignments,
@@ -558,7 +565,9 @@ class CollectionsReport {
   for (final a in mine.reversed) {
     final overlaps = !a.startDate.isAfter(period.to) && (a.endDate == null || !a.endDate!.isBefore(period.from));
     final isCurrent = a.id == current?.id;
-    if (!overlaps && !(isCurrent && !period.to.isBefore(today)) && !paid.contains(a.id)) continue;
+    final listed = overlaps || (isCurrent && !period.to.isBefore(today)) || paid.contains(a.id);
+    final owes = a.ended && a.daysOwed > 0 && a.endDate != null && a.endDate!.isBefore(period.from);
+    if (!listed && !owes) continue;
     spells.add(
       ReportSpell(
         assignmentId: a.id,
@@ -573,6 +582,10 @@ class CollectionsReport {
             : a.ended
             ? SpellState.former
             : SpellState.upcoming,
+        owesOnly: !listed,
+        owesDays: a.ended ? a.daysOwed : 0,
+        owesOldest: a.ended ? a.oldestOwed : null,
+        owesAmount: a.ended ? a.owed : null,
       ),
     );
   }
