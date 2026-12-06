@@ -122,3 +122,10 @@ class SpellHeader {
     return SpellHeader(title: '$plate · ${s.driverName}', tag: s.tag, line: 'Starts ${dayMonth(s.startDate)} · $now');
   }
 }
+
+/// Under a bike's calendar squares when several drivers drove it in the period,
+/// oldest first: ["Gerard until 29 Nov", "Jean from 7 Dec"].
+List<String> calendarDriverLines(Iterable<ReportSpell> spells) => [
+  for (final s in spells.toList()..sort((a, b) => a.startDate.compareTo(b.startDate)))
+    s.endDate != null ? '${s.driverName} until ${dayMonth(s.endDate!)}' : '${s.driverName} from ${dayMonth(s.startDate)}',
+];

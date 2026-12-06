@@ -6,6 +6,7 @@ import 'package:motor_track/data/manager.dart';
 import 'package:motor_track/data/models.dart';
 import 'package:motor_track/data/owner_reports.dart';
 import 'package:motor_track/data/report.dart';
+import 'package:motor_track/data/spells.dart';
 
 final today = DateTime(2026, 12, 6);
 
@@ -357,6 +358,23 @@ void main() {
     });
   });
 
+  test('the calendar names each driver of a bike, oldest first', () {
+    final didier = ReportSpell(
+      assignmentId: 'a-didier',
+      driverName: 'Didier',
+      startDate: DateTime(2026, 10, 27),
+      endDate: DateTime(2026, 11, 29),
+      state: SpellState.former,
+    );
+    final alice = ReportSpell(
+      assignmentId: 'a-alice',
+      driverName: 'Alice',
+      startDate: DateTime(2026, 12, 7),
+      state: SpellState.current,
+    );
+    expect(calendarDriverLines([alice, didier]), ['Didier until 29 Nov', 'Alice from 7 Dec']);
+  });
+
   group('owner payment reports: ranking', () {
     Map<String, dynamic> part(String id, String name, String state, {int onTime = 0, int missed = 0}) => {
       'assignment_id': id,
@@ -401,6 +419,39 @@ void main() {
         ('Alice', 'current', null),
       ]);
       expect(ranked.first.assignmentId, 'a-didier');
+    });
+
+    test('only drivers with counted days are ranked; no-day drivers and former drivers are apart', () {
+      final rows = [
+        PeriodRow.parse({
+          'vehicle_id': 'v1',
+          'plate': 'TD 912 S',
+          'driver_name': 'Didier',
+          'period_start': '2026-11-23',
+          'period_end': '2026-11-29',
+          'parts': [part('a-didier', 'Didier', 'former', onTime: 6, missed: 1)],
+        }),
+        PeriodRow.parse({
+          'vehicle_id': 'v1',
+          'plate': 'TD 912 S',
+          'driver_name': 'Alice',
+          'period_start': '2026-11-30',
+          'period_end': '2026-12-06',
+          'parts': [part('a-alice', 'Alice', 'current')],
+        }),
+        PeriodRow.parse({
+          'vehicle_id': 'v2',
+          'plate': 'TD 500 A',
+          'driver_name': 'Eric',
+          'period_start': '2026-11-30',
+          'period_end': '2026-12-06',
+          'parts': [part('a-eric', 'Eric', 'current', onTime: 3, missed: 2)],
+        }),
+      ];
+      final s = rankingSections(rows);
+      expect(s.ranked.map((d) => d.driverName), ['Eric']);
+      expect(s.noDays.map((d) => d.driverName), ['Alice']);
+      expect(s.former.map((d) => d.driverName), ['Didier'], reason: 'not ranked above Eric although his rate is higher');
     });
 
     test('a week before the bike had a driver adds no empty row', () {

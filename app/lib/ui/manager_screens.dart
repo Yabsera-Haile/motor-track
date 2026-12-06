@@ -20,6 +20,7 @@ import '../data/phone.dart';
 import '../format.dart';
 import '../prefs.dart';
 import '../theme.dart';
+import 'day_squares.dart';
 import 'report_card.dart';
 import 'call_driver.dart';
 import 'vehicle_card.dart' show DayStrip, StatusPill, toneText;
@@ -420,16 +421,13 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
                                       child: Container(
                                         width: 16,
                                         height: 16,
-                                        decoration: BoxDecoration(
-                                          color: _cellColor(d.cell),
-                                          borderRadius: BorderRadius.circular(3),
-                                          // Selected: blue. Missed, paid later: a red outline instead of solid red.
-                                          border: d.date == selected
-                                              ? Border.all(color: Palette.blue, width: 2)
-                                              : d.cell == DayCell.missPaid
-                                              ? Border.all(color: Palette.missLine, width: 2)
-                                              : null,
-                                        ),
+                                        // Selected: a blue outline.
+                                        decoration: d.date == selected
+                                            ? dayDecoration(
+                                                d.cell,
+                                                radius: 3,
+                                              ).copyWith(border: Border.all(color: Palette.blue, width: 2))
+                                            : dayDecoration(d.cell, radius: 3),
                                       ),
                                     ),
                                 ],
@@ -457,7 +455,15 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
                                     ],
                                   ),
                                 ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 4),
+                            DayLegend(
+                              shown: {
+                                for (final d in calendar.values) d.cell,
+                                // The 5-week grid also draws days with nothing due.
+                                if (_period == null) DayCell.none,
+                              },
+                            ),
+                            const SizedBox(height: 10),
                             Text(
                               '${weekdayShort[selected.weekday - 1]} ${shortDate(selected)} · ${managerDayLabel(day)}',
                               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
@@ -499,19 +505,6 @@ class _ManagerBikeScreenState extends State<ManagerBikeScreen> {
   }
 }
 
-/// The fill colour of a small day square (longer calendar periods).
-Color _cellColor(DayCell c) => switch (c) {
-  DayCell.ok => Palette.ok,
-  DayCell.late => Palette.late,
-  DayCell.part => Palette.lateLine,
-  DayCell.miss => Palette.missLine,
-  DayCell.missPaid => Palette.surface,
-  DayCell.rest => Palette.rest,
-  DayCell.excused => Palette.excusedInk,
-  DayCell.due => Palette.ink,
-  DayCell.none || DayCell.future => Palette.control,
-};
-
 /// "Paid on time", "Partly paid", "Excused · Sick"… for a tapped day.
 String managerDayLabel(ManagerDay? d) {
   if (d == null) return 'Nothing due';
@@ -539,17 +532,6 @@ class _DaySquare extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (bg, fg, border) = switch (cell) {
-      DayCell.ok => (Palette.ok, Colors.white, null),
-      DayCell.late => (Palette.late, Palette.ink, null),
-      DayCell.part => (Palette.warnBg, Palette.warn, Border.all(color: Palette.lateLine, width: 2)),
-      DayCell.miss => (Palette.missFill, Palette.bad, Border.all(color: Palette.missLine, width: 2)),
-      DayCell.missPaid => (Palette.surface, Palette.bad, Border.all(color: Palette.missLine, width: 2)),
-      DayCell.rest => (Palette.rest, Palette.ink2, null),
-      DayCell.excused => (Palette.excused, Palette.excusedInk, Border.all(color: Palette.excusedInk)),
-      DayCell.due => (Palette.surface, Palette.ink, Border.all(color: Palette.ink, width: 2)),
-      DayCell.none || DayCell.future => (Palette.surface, Palette.ink3, Border.all(color: Palette.control)),
-    };
     return Semantics(
       button: true,
       selected: selected,
@@ -561,14 +543,12 @@ class _DaySquare extends StatelessWidget {
           aspectRatio: 1,
           child: Container(
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(8),
-              border: selected ? Border.all(color: Palette.blue, width: 3) : border,
-            ),
+            decoration: selected
+                ? dayDecoration(cell, radius: 8, numbered: true).copyWith(border: Border.all(color: Palette.blue, width: 3))
+                : dayDecoration(cell, radius: 8, lineWidth: 2, numbered: true),
             child: Text(
               '${day.day}',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: fg),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: dayLook(cell).number),
             ),
           ),
         ),

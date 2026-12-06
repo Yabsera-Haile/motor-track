@@ -3,12 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../data/card_state.dart' show DayCell;
+import '../data/spells.dart' show calendarDriverLines;
 import '../data/history.dart' show dateOnlyLabel;
 import '../data/report.dart';
 import '../data/repo.dart';
 import '../format.dart';
 import '../theme.dart';
+import 'day_squares.dart';
 import 'report_card.dart';
 import 'payment_reports_screen.dart';
 import 'deposits_screen.dart' show DepositRow;
@@ -621,18 +622,6 @@ class _Calendar extends StatelessWidget {
   const _Calendar({required this.report});
   final CollectionsReport report;
 
-  static const _legend = [
-    (DayCell.ok, 'On time'),
-    (DayCell.late, 'Paid late'),
-    (DayCell.part, 'Partly paid'),
-    (DayCell.miss, 'Missed'),
-    (DayCell.missPaid, 'Missed, paid later'),
-    (DayCell.due, 'Due, not yet paid'),
-    (DayCell.rest, 'Rest day'),
-    (DayCell.excused, 'Excused'),
-    (DayCell.none, 'Nothing due'),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final r = report;
@@ -666,27 +655,18 @@ class _Calendar extends StatelessWidget {
                       ],
                     ),
                   ),
+                  // Two or more drivers in the period: who drove when, one per line.
+                  if (row.drivers.length > 1) ...[
+                    const SizedBox(height: 4),
+                    for (final line in calendarDriverLines(row.drivers.map((d) => d.spell)))
+                      Text(line, style: const TextStyle(fontSize: 11, color: Palette.ink2)),
+                  ],
                 ],
               ),
           ],
         ),
         const SizedBox(height: 14),
-        Wrap(
-          spacing: 14,
-          runSpacing: 8,
-          children: [
-            for (final (cell, text) in _legend)
-              if (shown.contains(cell))
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DaySquare(cell: cell, size: 12),
-                    const SizedBox(width: 6),
-                    Text(text, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Palette.ink2)),
-                  ],
-                ),
-          ],
-        ),
+        DayLegend(shown: shown),
       ],
     );
   }

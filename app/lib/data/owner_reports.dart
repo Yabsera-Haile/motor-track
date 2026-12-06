@@ -239,6 +239,22 @@ List<DriverTotal> rankDrivers(List<PeriodRow> rows) {
   });
 }
 
+/// The ranking screen's three lists. [ranked]: current drivers with counted days
+/// (on time, late, partial or missed), best first; only they get a rank.
+/// [noDays]: current or next drivers with none yet ("No days yet").
+/// [former]: drivers who left, in their own section, same order, unranked.
+typedef RankingSections = ({List<DriverTotal> ranked, List<DriverTotal> noDays, List<DriverTotal> former});
+
+RankingSections rankingSections(List<PeriodRow> rows) {
+  final all = rankDrivers(rows);
+  final current = [for (final d in all) if (d.spell?.isFormer != true) d];
+  return (
+    ranked: [for (final d in current) if (d.settled > 0) d],
+    noDays: [for (final d in current) if (d.settled == 0) d],
+    former: [for (final d in all) if (d.spell?.isFormer == true) d],
+  );
+}
+
 /// A bike in the arrears report (owner_arrears()).
 class ArrearsRow {
   const ArrearsRow({
